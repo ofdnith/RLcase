@@ -83,3 +83,13 @@ def test_alertas_ativos_nos_dados_do_case(saida_real):
     assert ativos["T23"] == "2026-01-02"
     geral = consultar(saida_real, "SELECT n, round(wape, 4) FROM metrics.acuracia_geral")[0]
     assert geral == (13749, 0.2255)
+
+
+def test_modelo_explicativo_roda(saida_real):
+    import pytest
+    pytest.importorskip("sklearn")
+    from analise import explica_erro
+    df = explica_erro.carregar(saida_real / "rlcase.duckdb")
+    r = explica_erro.treinar(df, explica_erro.FATORES_ANTES + explica_erro.FATORES_DEPOIS)
+    assert r["mae_modelo"] < r["mae_referencia"]  # o modelo explica parte do erro no período de teste
+    assert r["importancia"].iloc[0]["fator"] == "avg_idle_time_hours"

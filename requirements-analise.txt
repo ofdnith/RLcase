@@ -1,0 +1,8 @@
+# Opcional: análise do erro (modelo explicativo, gráficos e notebook). Não é necessário para o Bloco 1.
+-r requirements.txt
+pandas==2.3.3
+scikit-learn==1.7.2
+matplotlib==3.10.7
+nbformat==5.10.4
+nbclient==0.10.2
+ipykernel==6.30.1

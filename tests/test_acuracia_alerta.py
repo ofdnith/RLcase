@@ -71,3 +71,10 @@ def test_alerta_nao_dispara_com_piora_absoluta_pequena():
     # 2% -> 4% dobra o erro (>= 1,5x), mas são só 2 p.p.: abaixo do mínimo de 10 p.p.
     con = _rodar_alerta(_serie("TD", date(2025, 9, 1), 100, 0.02, piora_desde=80, erro_piora=0.04))
     assert con.execute("SELECT count(*) FROM alerts.ativos").fetchone()[0] == 0
+
+
+def test_analise_por_fator(saida_mini):
+    linhas = consultar(saida_mini, "SELECT fator, faixa, n FROM analysis.erro_por_fator WHERE fator = 'horizonte'")
+    assert linhas == [("horizonte", "0", 1)]
+    conhecido = dict(consultar(saida_mini, "SELECT DISTINCT fator, conhecido FROM analysis.erro_por_fator"))
+    assert conhecido["chuva_d0"] == "depois" and conhecido["horizonte"] == "antes"
