@@ -18,10 +18,10 @@ import pytest
 RAIZ = Path(__file__).resolve().parent.parent
 
 
-def rodar_pipeline(data_dir: Path, output_dir: Path) -> subprocess.CompletedProcess:
-    env = {**os.environ, "DATA_DIR": str(data_dir), "OUTPUT_DIR": str(output_dir)}
+def rodar_pipeline(lote: Path, output_dir: Path) -> subprocess.CompletedProcess:
+    env = {**os.environ, "OUTPUT_DIR": str(output_dir)}
     env.pop("AMOSTRA_PATH", None)
-    return subprocess.run([sys.executable, "-m", "pipeline"], cwd=RAIZ, env=env,
+    return subprocess.run([sys.executable, "-m", "pipeline", "--lote", str(lote)], cwd=RAIZ, env=env,
                           capture_output=True, text=True, check=True)
 
 

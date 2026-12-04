@@ -1,71 +1,136 @@
-"""Executa o pipeline do zero: staging -> base reconstruída -> base consolidada -> relatório de qualidade -> exportação.
+"""Executa o pipeline: raw -> staging -> core (incremental) -> qualidade -> exportação.
 
-Idempotente: o banco local é recriado a cada execução e todas as tabelas usam CREATE OR REPLACE,
-então rodar duas vezes produz exatamente o mesmo resultado.
+Uso:
+    python -m pipeline                 # carrega a pasta DATA_DIR (arquivos já carregados são ignorados)
+    python -m pipeline --lote PASTA    # carrega um lote novo (mesma estrutura de pastas das fontes)
+    python -m pipeline --do-zero       # apaga o banco local e recomeça
+
+Idempotência no cenário real (fontes chegando todo dia, reprocessamentos de dias passados):
+* raw: só acrescenta; um arquivo com o mesmo conteúdo (hash) nunca é carregado duas vezes;
+* staging: recalculada da raw, com a versão mais recente de cada chave por fonte;
+* core: só as chaves afetadas pelo lote são recalculadas, via MERGE (upsert);
+* consolidada: versão vigente pelo ingestion_ts, então a ordem de chegada dos lotes não importa.
 """
 
+import argparse
 import sys
+from pathlib import Path
 
 import duckdb
 
-from pipeline import config, qualidade, relatorio_qualidade
+from pipeline import config, qualidade, raw, relatorio_qualidade
 
 ETAPAS_STAGING = ["terminais", "execucoes", "previsao", "realizado",
                   "fila_porto", "indicadores_porto", "chuva"]
-ETAPAS_CORE = ["base_reconstruida", "base_consolidada"]
+FONTES_COM_CHAVE = ["previsao", "realizado", "fila_porto", "indicadores_porto", "chuva"]
+CHAVE = "date, terminal, horizonte, run_id"
 
 
-def checar_fontes() -> None:
-    faltando = [f for f in config.FONTES if not (config.DATA_DIR / f).exists()]
-    if not list(config.DATA_DIR.glob("indicadores_porto/ano=*/mes=*/indicadores_porto.csv")):
-        faltando.append("indicadores_porto/ano=*/mes=*/indicadores_porto.csv")
-    if faltando:
-        sys.exit(
-            f"Fontes não encontradas em {config.DATA_DIR}:\n  - " + "\n  - ".join(faltando)
-            + "\nCopie a pasta `dados/` do case para a raiz do projeto ou defina DATA_DIR."
+def _sql(camada: str, nome: str) -> str:
+    return (config.SQL_DIR / camada / f"{nome}.sql").read_text(encoding="utf-8")
+
+
+def _fmt(n: int) -> str:
+    return f"{n:,}".replace(",", ".")
+
+
+def marcar_chaves_afetadas(con: duckdb.DuckDBPyConnection, cargas: list[raw.Carga]) -> int:
+    """Cria a tabela temporária chaves_afetadas com as chaves tocadas pelas cargas novas."""
+    ids = [c.carga for c in cargas]
+    controle_mudou = any(c.fonte in ("execucoes", "terminais") for c in cargas)
+    if controle_mudou:
+        # Mudou o de-para ou as execuções: qualquer linha pode mudar, então recalculamos tudo.
+        fontes_sql = " UNION ".join(f"SELECT {CHAVE} FROM staging.{f}" for f in FONTES_COM_CHAVE)
+        con.execute(f"CREATE OR REPLACE TEMP TABLE chaves_afetadas AS {fontes_sql}")
+    else:
+        lista = ", ".join(map(str, ids)) or "NULL"
+        fontes_sql = " UNION ".join(
+            f"SELECT {CHAVE} FROM staging.{f} WHERE _carga IN ({lista})" for f in FONTES_COM_CHAVE
         )
+        con.execute(f"CREATE OR REPLACE TEMP TABLE chaves_afetadas AS {fontes_sql}")
+    con.execute("DELETE FROM chaves_afetadas WHERE run_id IS NULL OR terminal IS NULL")
+    return con.execute("SELECT count(*) FROM chaves_afetadas").fetchone()[0]
 
 
-def executar_sql(con: duckdb.DuckDBPyConnection, camada: str, nome: str) -> None:
-    sql = (config.SQL_DIR / camada / f"{nome}.sql").read_text(encoding="utf-8")
-    con.execute(sql.format(data_dir=config.DATA_DIR.as_posix()))
-    n = con.execute(f"SELECT count(*) FROM {camada}.{nome}").fetchone()[0]
-    print(f"  {camada}.{nome}: {n:,} linhas".replace(",", "."))
+def atualizar_core(con: duckdb.DuckDBPyConnection) -> None:
+    select_base = _sql("core", "base_reconstruida")
+    con.execute(f"CREATE TABLE IF NOT EXISTS core.base_reconstruida AS SELECT * FROM ({select_base}) LIMIT 0")
+    con.execute(f"""
+        MERGE INTO core.base_reconstruida USING ({select_base}) AS novo USING ({CHAVE})
+        WHEN MATCHED THEN UPDATE
+        WHEN NOT MATCHED THEN INSERT
+    """)
+    select_consolidada = _sql("core", "base_consolidada")
+    con.execute(f"CREATE TABLE IF NOT EXISTS core.base_consolidada AS "
+                f"SELECT * FROM ({select_consolidada}) LIMIT 0")
+    con.execute("DELETE FROM core.base_consolidada WHERE (date, terminal, horizonte) IN "
+                "(SELECT DISTINCT date, terminal, horizonte FROM chaves_afetadas)")
+    con.execute(f"INSERT INTO core.base_consolidada {select_consolidada}")
 
 
-def main() -> None:
-    checar_fontes()
+def exportar(con: duckdb.DuckDBPyConnection) -> None:
+    ordem = {"base_reconstruida": "date, terminal, horizonte, run_id",
+             "base_consolidada": "date, terminal, horizonte"}
+    for nome, ordenar in ordem.items():
+        destino = config.OUTPUT_DIR / f"{nome}.csv"
+        consulta = f"SELECT * FROM core.{nome} ORDER BY {ordenar}"
+        con.execute(f"COPY (SELECT * REPLACE (strftime(ingestion_ts, '%Y-%m-%d %H:%M:%S') AS ingestion_ts) "
+                    f"FROM ({consulta})) TO '{destino.as_posix()}' (HEADER, DELIMITER ',')")
+        con.execute(f"COPY ({consulta}) TO '{destino.with_suffix('.parquet').as_posix()}' (FORMAT parquet)")
+        print(f"  {destino} (+ .parquet)")
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(prog="python -m pipeline", description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--lote", type=Path, default=config.DATA_DIR,
+                        help="pasta do lote a carregar (padrão: DATA_DIR)")
+    parser.add_argument("--do-zero", action="store_true", help="apaga o banco local antes de carregar")
+    args = parser.parse_args(argv)
+
+    lote = args.lote.resolve()
+    if not lote.is_dir():
+        sys.exit(f"Pasta do lote não encontrada: {lote}\n"
+                 "Copie a pasta `dados/` do case para a raiz do projeto ou defina DATA_DIR.")
+
     config.OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    config.DB_PATH.unlink(missing_ok=True)
+    if args.do_zero:
+        config.DB_PATH.unlink(missing_ok=True)
 
     con = duckdb.connect(str(config.DB_PATH))
     con.execute("SET TimeZone = 'UTC'")  # resultado não depende do fuso da máquina
     for schema in ("staging", "core"):
         con.execute(f"CREATE SCHEMA IF NOT EXISTS {schema}")
+    con.execute(_sql("raw", "tabelas"))
 
-    print("1/5 Staging (leitura e padronização das 6 fontes)")
+    print(f"1/5 Raw: lote {lote}")
+    cargas, ignorados = raw.carregar_lote(con, lote)
+    for c in cargas:
+        print(f"  carga {c.carga}: {c.fonte} <- {c.arquivo} ({_fmt(c.linhas)} linhas)")
+    print(f"  {len(cargas)} arquivo(s) novo(s), {ignorados} já carregado(s) antes (ignorados)")
+    if not cargas and ignorados == 0:
+        sys.exit(f"Nenhum arquivo de fonte reconhecido em {lote}")
+
+    print("2/5 Staging (padronização e versão mais recente por fonte)")
     for nome in ETAPAS_STAGING:
-        executar_sql(con, "staging", nome)
+        con.execute(_sql("staging", nome))
+        print(f"  staging.{nome}: {_fmt(con.execute(f'SELECT count(*) FROM staging.{nome}').fetchone()[0])} linhas")
     qualidade.rodar(con, "staging")
 
-    print("2/5 Base reconstruída e 3/5 base consolidada")
-    for nome in ETAPAS_CORE:
-        executar_sql(con, "core", nome)
+    print("3/5 Core (MERGE das chaves afetadas)")
+    afetadas = marcar_chaves_afetadas(con, cargas)
+    atualizar_core(con)
+    for nome in ("base_reconstruida", "base_consolidada"):
+        print(f"  core.{nome}: {_fmt(con.execute(f'SELECT count(*) FROM core.{nome}').fetchone()[0])} linhas")
+    print(f"  chaves recalculadas neste lote: {_fmt(afetadas)}")
     qualidade.rodar(con, "core")
 
     print("4/5 Relatório de qualidade")
-    relatorio_qualidade.gerar(con, config.DATA_DIR, config.OUTPUT_DIR / "qualidade")
+    relatorio_qualidade.gerar(con, config.OUTPUT_DIR / "qualidade")
     print(f"  {config.OUTPUT_DIR / 'qualidade' / 'relatorio_qualidade.md'}")
 
     print("5/5 Exportação")
-    for nome in ETAPAS_CORE:
-        destino = config.OUTPUT_DIR / f"{nome}.csv"
-        con.execute(
-            f"COPY (SELECT * REPLACE (strftime(ingestion_ts, '%Y-%m-%d %H:%M:%S') AS ingestion_ts) "
-            f"FROM core.{nome}) TO '{destino.as_posix()}' (HEADER, DELIMITER ',')"
-        )
-        con.execute(f"COPY core.{nome} TO '{destino.with_suffix('.parquet').as_posix()}' (FORMAT parquet)")
-        print(f"  {destino} (+ .parquet)")
+    exportar(con)
     con.close()
     print(f"Banco local: {config.DB_PATH}")
 

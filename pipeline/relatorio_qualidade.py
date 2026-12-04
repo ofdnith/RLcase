@@ -16,15 +16,8 @@ NUMERICAS = [
     "chuva observada_mm_d0", "chuva observada_mm_d-1", "chuva observada_mm_d1",
 ]
 
-# Linhas brutas de cada fonte, contadas direto do arquivo (antes de qualquer tratamento).
-BRUTO = {
-    "previsao": "read_csv('{d}/previsao/previsao_produtividade.csv', all_varchar = true)",
-    "realizado": "read_json('{d}/realizado/realizado_produtividade.jsonl', format = 'newline_delimited')",
-    "fila_porto": "read_csv('{d}/fila_porto/fila_porto_long.csv', all_varchar = true)",
-    "indicadores_porto": "read_csv('{d}/indicadores_porto/ano=*/mes=*/indicadores_porto.csv', "
-                         "delim = ';', all_varchar = true, hive_partitioning = true)",
-    "chuva": "read_parquet('{d}/clima/chuva_observada.parquet')",
-}
+# Fontes com chave de negócio; as linhas brutas vêm da camada raw (acumulado de todas as cargas).
+FONTES = ["previsao", "realizado", "fila_porto", "indicadores_porto", "chuva"]
 
 # Consistência entre fontes: (nome, sql que retorna um número, como interpretar).
 CONSISTENCIA = [
@@ -95,24 +88,26 @@ def _md_tabela(cabecalho: list[str], linhas: list[tuple]) -> str:
     return "\n".join(saida)
 
 
-def gerar(con: duckdb.DuckDBPyConnection, data_dir: Path, destino: Path) -> None:
+def gerar(con: duckdb.DuckDBPyConnection, destino: Path) -> None:
     destino.mkdir(parents=True, exist_ok=True)
-    d = data_dir.as_posix()
 
     # 1. Fontes: linhas brutas x após staging
     fontes = []
-    for nome, leitura in BRUTO.items():
-        bruto = con.execute(f"SELECT count(*) FROM {leitura.format(d=d)}").fetchone()[0]
+    for nome in FONTES:
+        bruto = con.execute(f"SELECT count(*) FROM raw.{nome}").fetchone()[0]
         staging = con.execute(f"SELECT count(*) FROM staging.{nome}").fetchone()[0]
         orfas = 0 if nome == "previsao" else con.execute(
             f"SELECT count(*) FROM staging.{nome} ANTI JOIN staging.previsao USING (date, terminal, horizonte, run_id)"
         ).fetchone()[0]
         fontes.append((nome, bruto, staging, orfas))
+    cargas = con.execute("SELECT count(*), count(DISTINCT lote) FROM raw.cargas").fetchone()
     notas_fontes = (
+        f"- {cargas[0]} arquivo(s) carregado(s) em {cargas[1]} lote(s).\n"
         "- `fila_porto`: formato longo (4 métricas por chave) com linhas duplicadas idênticas; "
         "o staging remove as duplicatas e pivota.\n"
         "- `chuva`: formato longo (D-1, D0, D+1 por chave); o staging pivota.\n"
-        "- `realizado`: uma linha por previsão emitida que teve realizado."
+        "- `realizado`: uma linha por previsão emitida que teve realizado.\n"
+        "- Reenvios da mesma chave aparecem na raw e são resolvidos na staging (vale a carga mais recente)."
     )
 
     # 2. Perfil das colunas da base reconstruída
@@ -154,9 +149,9 @@ def gerar(con: duckdb.DuckDBPyConnection, data_dir: Path, destino: Path) -> None
 
 Gerado automaticamente por `python -m pipeline`. Não edite à mão.
 
-## 1. Fontes: linhas brutas, após staging e sem previsão correspondente
+## 1. Fontes: linhas na raw, após staging e sem previsão correspondente
 
-{_md_tabela(["fonte", "linhas brutas", "linhas após staging", "chaves sem previsão"], fontes)}
+{_md_tabela(["fonte", "linhas na raw (todas as cargas)", "linhas após staging", "chaves sem previsão"], fontes)}
 
 {notas_fontes}
 

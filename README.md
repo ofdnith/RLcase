@@ -22,29 +22,50 @@ os resultados por API e app web.
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 
-# 3. Rodar o pipeline
-python -m pipeline
+# 3. Rodar o pipeline (carga completa da pasta de dados)
+python -m pipeline --do-zero
 
 # 4. (opcional) Conferir: testes + amostra oficial
 pip install -r requirements-dev.txt
 pytest -v
 ```
 
+## Carga incremental (cenário real: lotes chegando todo dia)
+
+```bash
+python -m pipeline --lote /caminho/do/lote_de_hoje   # mesma estrutura de pastas das fontes, só com o que chegou
+python -m pipeline                                    # sem --lote: usa DATA_DIR; arquivos já carregados são ignorados
+python -m pipeline --do-zero                          # apaga o banco local e recomeça
+```
+
+Um lote pode trazer qualquer subconjunto das fontes (por exemplo, só o realizado de ontem, ou um reprocessamento do run_02).
+
+| Camada | Como fica idempotente |
+|---|---|
+| `raw` | Só acrescenta. Cada arquivo é identificado pelo hash SHA-256 do conteúdo, e um arquivo já carregado é ignorado (`raw.cargas`). |
+| `staging` | Recalculada a partir da raw: tipa, remove duplicatas e, se a mesma chave chegar de novo, fica a carga mais recente. |
+| `core` | Só as chaves tocadas pelo lote são recalculadas, via `MERGE` (insere ou atualiza). A consolidada é refeita para as data × terminal × horizonte afetadas. |
+| consolidação | A versão vigente vem do `ingestion_ts` da execução, não da ordem de chegada, então lotes fora de ordem dão o mesmo resultado. |
+
+`tests/test_incremental.py` corta os dados reais em 5 lotes (controle; run_01 até 15/10; realizado do run_01; run_01 depois de 15/10; reprocessamento run_02) e prova que **lote a lote = carga completa**, que **lote repetido não muda nada** e que **lotes fora de ordem** (inclusive o realizado antes da previsão e o controle por último) **dão o mesmo resultado**.
+
 ## Ordem das etapas e saídas
 
 | Etapa | O que faz | Código | Saída |
 |---|---|---|---|
-| 1. Staging | Lê as 6 fontes como estão e padroniza tipos, fuso, terminal, pivots e duplicatas | `sql/staging/*.sql` | `output/rlcase.duckdb`, schema `staging` |
+| 0. Raw | Lê os arquivos do lote como estão (texto) e acrescenta, com registro de cargas por hash | `pipeline/raw.py`, `sql/raw/tabelas.sql` | schema `raw` |
+| 1. Staging | Padroniza tipos, fuso, terminal, pivots, duplicatas e reenvios | `sql/staging/*.sql` | `output/rlcase.duckdb`, schema `staging` |
 | 2. Base reconstruída | Junta tudo: 15.647 linhas × 23 colunas | `sql/core/base_reconstruida.sql` | `output/base_reconstruida.csv` / `.parquet` |
 | 3. Base consolidada | Versão vigente de cada previsão: 14.857 linhas | `sql/core/base_consolidada.sql` | `output/base_consolidada.csv` / `.parquet` |
 | Qualidade | Checagens que bloqueiam ou só avisam | `pipeline/qualidade.py` | log no terminal + tabela `quality.checagens` |
 | Relatório de qualidade | Perfil das fontes e colunas, consistência entre fontes, cobertura por terminal | `pipeline/relatorio_qualidade.py` | `output/qualidade/relatorio_qualidade.md` e `perfil_colunas.csv` |
 
-O pipeline é **idempotente**: o banco local é recriado a cada execução, então rodar de novo gera arquivos idênticos (há um teste para isso).
+O pipeline é **idempotente** também no cenário real, com lotes novos e reprocessamentos (ver seção acima).
 
 ## Como sabemos que a base está certa
 
 - `tests/test_base_real.py`: 15.647 linhas, as 23 colunas na ordem do enunciado, **as 20 linhas da amostra oficial batendo campo a campo**, consolidação com uma linha por chave, e idempotência.
+- `tests/test_incremental.py`: carga lote a lote, lote repetido e lotes fora de ordem dão a mesma base da carga completa.
 - `tests/test_transformacoes.py`: um pacote de dados sintético, gerado no teste, com as mesmas armadilhas (fuso, epoch, vírgula decimal, duplicatas, reprocessamento). Roda no CI, onde os dados reais não estão.
 
 ## Premissas e decisões

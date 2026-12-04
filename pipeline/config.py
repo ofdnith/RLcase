@@ -14,13 +14,3 @@ AMOSTRA_PATH = Path(
 OUTPUT_DIR = Path(os.getenv("OUTPUT_DIR", RAIZ / "output")).resolve()
 DB_PATH = OUTPUT_DIR / "rlcase.duckdb"
 SQL_DIR = RAIZ / "sql"
-
-# Arquivos esperados, relativos a DATA_DIR. Usados para falhar cedo com mensagem clara.
-FONTES = [
-    "previsao/previsao_produtividade.csv",
-    "realizado/realizado_produtividade.jsonl",
-    "fila_porto/fila_porto_long.csv",
-    "clima/chuva_observada.parquet",
-    "controle/execucoes.csv",
-    "controle/terminais.csv",
-]
