@@ -49,11 +49,17 @@ CHECAGENS = [
 
 
 def rodar(con: duckdb.DuckDBPyConnection, fase: str) -> None:
-    """Roda as checagens cujas tabelas já existem na fase atual."""
+    """Roda as checagens cujas tabelas já existem na fase atual e grava o resultado em quality.checagens."""
+    con.execute("CREATE SCHEMA IF NOT EXISTS quality")
+    con.execute("CREATE TABLE IF NOT EXISTS quality.checagens "
+                "(fase VARCHAR, nome VARCHAR, nivel VARCHAR, violacoes BIGINT)")
+    con.execute("DELETE FROM quality.checagens WHERE fase = ?", [fase])
     for c in CHECAGENS:
         if (fase == "staging") == ("core." in c.sql):
             continue
         n = con.execute(c.sql).fetchone()[0]
+        con.execute("INSERT INTO quality.checagens VALUES (?, ?, ?, ?)",
+                    [fase, c.nome, "bloqueia" if c.bloqueia else "avisa", n])
         if n == 0:
             print(f"  ok      {c.nome}")
         elif c.bloqueia:

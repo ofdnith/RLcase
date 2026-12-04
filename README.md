@@ -37,7 +37,8 @@ pytest -v
 | 1. Staging | Lê as 6 fontes como estão e padroniza tipos, fuso, terminal, pivots e duplicatas | `sql/staging/*.sql` | `output/rlcase.duckdb`, schema `staging` |
 | 2. Base reconstruída | Junta tudo: 15.647 linhas × 23 colunas | `sql/core/base_reconstruida.sql` | `output/base_reconstruida.csv` / `.parquet` |
 | 3. Base consolidada | Versão vigente de cada previsão: 14.857 linhas | `sql/core/base_consolidada.sql` | `output/base_consolidada.csv` / `.parquet` |
-| Qualidade | Checagens que bloqueiam ou só avisam | `pipeline/qualidade.py` | log no terminal |
+| Qualidade | Checagens que bloqueiam ou só avisam | `pipeline/qualidade.py` | log no terminal + tabela `quality.checagens` |
+| Relatório de qualidade | Perfil das fontes e colunas, consistência entre fontes, cobertura por terminal | `pipeline/relatorio_qualidade.py` | `output/qualidade/relatorio_qualidade.md` e `perfil_colunas.csv` |
 
 O pipeline é **idempotente**: o banco local é recriado a cada execução, então rodar de novo gera arquivos idênticos (há um teste para isso).
 
@@ -48,4 +49,4 @@ O pipeline é **idempotente**: o banco local é recriado a cada execução, ent�
 
 ## Premissas e decisões
 
-Ver [docs/premissas.md](docs/premissas.md). Resumo da regra de versão vigente: **para cada data × terminal × horizonte, vale a execução com maior `ingestion_ts`, com a linha inteira vindo dessa execução.**
+Ver [docs/premissas.md](docs/premissas.md), que inclui o tratamento de dados problemáticos derivado do relatório de qualidade. Resumo da regra de versão vigente: **para cada data × terminal × horizonte, vale a execução com maior `ingestion_ts`, com a linha inteira vindo dessa execução.**

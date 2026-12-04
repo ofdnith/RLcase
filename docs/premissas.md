@@ -27,3 +27,17 @@ O enunciado pede: "se algo estiver ambíguo, decida, registre a premissa e siga"
 
 - **Bloqueia:** chave duplicada em qualquer fonte, realizado sem terminal no de-para ou sem execução correspondente, horizonte fora de 0..7, base com número de linhas diferente da previsão.
 - **Só avisa:** previsões nulas (892), realizados negativos (16), partição de mês divergente da data, linhas de contexto sem previsão correspondente.
+
+## Tratamento de dados problemáticos (decidido a partir do relatório de qualidade)
+
+O pipeline gera `output/qualidade/relatorio_qualidade.md`. Os números abaixo vêm dele (base consolidada).
+
+| # | Situação | Quantidade | Tratamento na acurácia | Por quê |
+|---|----------|-----------|------------------------|---------|
+| 12 | Previsão nula | 633 com realizado | Fora da conta; reportado como falta de cobertura | Não há previsão para avaliar. |
+| 13 | Realizado nulo | 243 com previsão | Fora da conta; reportado como falta de cobertura | Não há verdade para comparar. |
+| 14 | Realizado negativo | 15, todos no T21 | Fora da conta (inválido) e sinalizado | Produtividade não pode ser negativa. O módulo é parecido com a média do T21, o que sugere sinal invertido na origem, mas corrigir o sinal seria inventar dado. Vai como risco no Bloco 3. |
+| 15 | Realizado = 0 em dia sem operação | 268 | Já ficam fora, porque a previsão também é nula | Dia sem operação: o modelo não previu, e não há o que avaliar. |
+| 16 | Realizado = 0 com previsão | 378 | **Fica na conta** e é sinalizado | Pode ser parada real não prevista, que é exatamente o tipo de erro que a operação quer enxergar. O WAPE não quebra com zero; o MAPE quebraria (por isso não usamos MAPE). |
+| 17 | Terminal com poucos pares | 16 terminais com menos de 30 | Métricas calculadas e mostradas, mas sem ranking nem alerta abaixo do mínimo | Com 1 a 30 pontos, o erro é ruído. |
+| 18 | Realizado diferente entre horizontes para o mesmo dia × terminal | 1.913 combinações | Cada previsão é comparada com o realizado da sua própria linha | O realizado da fonte vem atrelado à previsão emitida (chave inclui a data de emissão). |
