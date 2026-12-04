@@ -30,9 +30,9 @@ def _escrever(caminho: Path, conteudo: str) -> None:
     caminho.write_text(conteudo.strip() + "\n", encoding="utf-8")
 
 
-@pytest.fixture(scope="session")
-def dados_mini(tmp_path_factory) -> Path:
-    d = tmp_path_factory.mktemp("dados_mini")
+def criar_dados_mini(d: Path) -> Path:
+    """Escreve o pacote sintético em `d`. Também usado pelo CI para testar o docker compose."""
+    d.mkdir(parents=True, exist_ok=True)
     _escrever(d / "controle/execucoes.csv", """
 run_id,ingestion_ts,source
 run_01,2026-01-14 10:00:00,raw_base
@@ -81,6 +81,11 @@ date;terminal;horizonte;run_id;saldo_fiscal_ponderado_descarga;indice_descarga_p
         TO '{(d / "clima/chuva_observada.parquet").as_posix()}' (FORMAT parquet)
     """)
     return d
+
+
+@pytest.fixture(scope="session")
+def dados_mini(tmp_path_factory) -> Path:
+    return criar_dados_mini(tmp_path_factory.mktemp("dados_mini"))
 
 
 @pytest.fixture(scope="session")
