@@ -1,0 +1,63 @@
+"""Testes com os dados reais do case (pulados se a pasta `dados/` não estiver presente)."""
+
+import csv
+import hashlib
+import math
+import os
+from pathlib import Path
+
+from conftest import DADOS_REAIS, consultar, rodar_pipeline
+
+COLUNAS = [
+    "date", "terminal", "produtividade_media", "horizonte", "produtividade_real", "avg_idle_time_hours",
+    "fim_de_semana", "unload_count", "horas", "saldo_fiscal_ponderado_descarga",
+    "indice_descarga_porto_d-1", "indice_descarga_porto_d1", "fila_sum", "carregando_sum",
+    "max_tempo_fila", "max_tempo_carregando", "data_previsao", "chuva observada_mm_d0",
+    "chuva observada_mm_d-1", "chuva observada_mm_d1", "run_id", "source", "ingestion_ts",
+]
+
+
+def ler_csv(caminho: Path) -> list[dict]:
+    with open(caminho, newline="", encoding="utf-8") as f:
+        return list(csv.DictReader(f))
+
+
+def iguais(a: str, b: str) -> bool:
+    if a == b:
+        return True
+    try:
+        return math.isclose(float(a), float(b), rel_tol=1e-12, abs_tol=1e-12)
+    except ValueError:
+        return False
+
+
+def test_shape_15647_x_23(saida_real):
+    linhas = ler_csv(saida_real / "base_reconstruida.csv")
+    assert len(linhas) == 15647
+    assert list(linhas[0].keys()) == COLUNAS
+
+
+def test_bate_com_a_amostra_oficial(saida_real):
+    amostra_path = Path(os.getenv("AMOSTRA_PATH", DADOS_REAIS.parent / "esperado/amostra_base_reconstruida.csv"))
+    amostra = ler_csv(amostra_path)
+    chave = lambda r: (r["date"], r["terminal"], r["horizonte"], r["run_id"])  # noqa: E731
+    base = {chave(r): r for r in ler_csv(saida_real / "base_reconstruida.csv")}
+    assert len(amostra) == 20
+    for esperado in amostra:
+        obtido = base[chave(esperado)]
+        diferencas = [c for c in COLUNAS if not iguais(esperado[c], obtido[c])]
+        assert not diferencas, f"{chave(esperado)} difere em {diferencas}"
+
+
+def test_consolidada_uma_linha_por_chave(saida_real):
+    total, distintos = consultar(saida_real, "SELECT count(*), count(DISTINCT (date, terminal, horizonte)) "
+                                             "FROM core.base_consolidada")[0]
+    assert total == distintos == 14857
+
+
+def test_idempotente(saida_real, tmp_path):
+    rodar_pipeline(DADOS_REAIS, tmp_path)
+    for nome in ("base_reconstruida.csv", "base_consolidada.csv"):
+        h1 = hashlib.sha256((saida_real / nome).read_bytes()).hexdigest()
+        h2 = hashlib.sha256((tmp_path / nome).read_bytes()).hexdigest()
+        assert h1 == h2, f"{nome} mudou entre duas execuções"

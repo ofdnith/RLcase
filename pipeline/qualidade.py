@@ -1,0 +1,62 @@
+"""Checagens de qualidade. `bloqueia=True` interrompe o pipeline; `False` só registra um aviso."""
+
+from dataclasses import dataclass
+
+import duckdb
+
+
+@dataclass
+class Checagem:
+    nome: str
+    sql: str  # deve retornar um único número: quantidade de violações (0 = ok)
+    bloqueia: bool
+
+
+CHECAGENS = [
+    # Chave única em cada fonte depois do staging: se falhar, um JOIN multiplicaria linhas.
+    *[
+        Checagem(f"chave única em staging.{t}",
+                 f"SELECT count(*) - count(DISTINCT (date, terminal, horizonte, run_id)) FROM staging.{t}",
+                 bloqueia=True)
+        for t in ["previsao", "realizado", "fila_porto", "indicadores_porto", "chuva"]
+    ],
+    Checagem("realizado sem terminal no de-para",
+             "SELECT count(*) FROM staging.realizado WHERE terminal IS NULL", bloqueia=True),
+    Checagem("realizado sem execução correspondente (ingestion_ts)",
+             "SELECT count(*) FROM staging.realizado WHERE run_id IS NULL", bloqueia=True),
+    Checagem("horizonte fora de 0..7",
+             "SELECT count(*) FROM staging.previsao WHERE horizonte NOT BETWEEN 0 AND 7", bloqueia=True),
+    Checagem("indicadores em partição de mês diferente da data",
+             "SELECT count(*) FROM staging.indicadores_porto "
+             "WHERE particao_ano <> year(date) OR particao_mes <> month(date)", bloqueia=False),
+    Checagem("previsão nula", "SELECT count(*) FROM staging.previsao WHERE produtividade_media IS NULL",
+             bloqueia=False),
+    Checagem("realizado negativo", "SELECT count(*) FROM staging.realizado WHERE produtividade_real < 0",
+             bloqueia=False),
+    # Linhas de contexto sem previsão correspondente seriam descartadas pelo LEFT JOIN: só avisamos.
+    *[
+        Checagem(f"linhas de staging.{t} sem previsão correspondente",
+                 f"SELECT count(*) FROM staging.{t} s "
+                 f"ANTI JOIN staging.previsao p USING (date, terminal, horizonte, run_id)",
+                 bloqueia=False)
+        for t in ["realizado", "fila_porto", "indicadores_porto", "chuva"]
+    ],
+    # Garante que nenhum JOIN multiplicou ou perdeu linhas (nos dados do case: 15.647, conferido nos testes).
+    Checagem("base reconstruída com uma linha por previsão",
+             "SELECT abs((SELECT count(*) FROM core.base_reconstruida) - (SELECT count(*) FROM staging.previsao))",
+             bloqueia=True),
+]
+
+
+def rodar(con: duckdb.DuckDBPyConnection, fase: str) -> None:
+    """Roda as checagens cujas tabelas já existem na fase atual."""
+    for c in CHECAGENS:
+        if (fase == "staging") == ("core." in c.sql):
+            continue
+        n = con.execute(c.sql).fetchone()[0]
+        if n == 0:
+            print(f"  ok      {c.nome}")
+        elif c.bloqueia:
+            raise RuntimeError(f"Checagem bloqueante falhou: {c.nome} ({n} violações)")
+        else:
+            print(f"  aviso   {c.nome}: {n}")
