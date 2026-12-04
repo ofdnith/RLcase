@@ -70,3 +70,17 @@ def test_relatorio_de_qualidade(saida_mini):
     assert "| fila_porto | 5 | 1 | 0 |" in md
     perfil = dict(consultar(saida_mini, "SELECT coluna, nulos FROM quality.perfil_colunas"))
     assert perfil["produtividade_media"] == 1
+
+
+def test_reenvio_corrigido_da_mesma_execucao_vale_o_mais_recente(dados_mini, tmp_path):
+    from conftest import rodar_pipeline
+    out = tmp_path / "saida"
+    rodar_pipeline(dados_mini, out)
+    lote = tmp_path / "reenvio"
+    (lote / "previsao").mkdir(parents=True)
+    (lote / "previsao/previsao_produtividade.csv").write_text(
+        "date,terminal,horizonte,run_id,produtividade_media,horas,unload_count\n"
+        "2025-08-02,T01,0,run_02,12.5,8.0,100.0\n", encoding="utf-8")
+    rodar_pipeline(lote, out)
+    assert consultar(out, "SELECT produtividade_media FROM core.base_consolidada WHERE terminal = 'T01'") == [(12.5,)]
+    assert consultar(out, "SELECT count(*) FROM core.base_reconstruida") == [(3,)]

@@ -41,3 +41,13 @@ O pipeline gera `output/qualidade/relatorio_qualidade.md`. Os números abaixo v�
 | 16 | Realizado = 0 com previsão | 378 | **Fica na conta** e é sinalizado | Pode ser parada real não prevista, que é exatamente o tipo de erro que a operação quer enxergar. O WAPE não quebra com zero; o MAPE quebraria (por isso não usamos MAPE). |
 | 17 | Terminal com poucos pares | 16 terminais com menos de 30 | Métricas calculadas e mostradas, mas sem ranking nem alerta abaixo do mínimo | Com 1 a 30 pontos, o erro é ruído. |
 | 18 | Realizado diferente entre horizontes para o mesmo dia × terminal | 1.913 combinações | Cada previsão é comparada com o realizado da sua própria linha | O realizado da fonte vem atrelado à previsão emitida (chave inclui a data de emissão). |
+
+## Carga incremental e reprocessamento
+
+| # | Decisão | Por quê |
+|---|---------|---------|
+| 19 | A camada raw só acrescenta. Um arquivo é identificado pelo hash do conteúdo e nunca é carregado duas vezes. | Reentrega do mesmo arquivo (comum em integrações) não pode duplicar dados. Guardar todas as versões permite auditoria e reprocessar sem depender da origem. |
+| 20 | Mesma chave da mesma execução chegando de novo, em outro arquivo: vale a carga mais recente. | É uma correção da origem. Dentro de um mesmo arquivo, valores conflitantes para a mesma chave bloqueiam o pipeline, porque não há como saber qual vale. |
+| 21 | Realizado cuja execução ou terminal ainda não está no controle fica "pendente" (aviso, não bloqueio). | As fontes chegam em horários diferentes. Quando o controle chega, a staging é recalculada e as chaves passam a casar. |
+| 22 | Core atualizado por `MERGE` só nas chaves afetadas pelo lote. Se o controle (execuções ou de-para) mudar, recalcula tudo. | Recalcular só o que mudou é o que escala em produção. Uma mudança no controle pode afetar qualquer linha. |
+| 23 | Staging recalculada inteira a partir da raw a cada lote. | Com este volume é instantâneo, e garante que pendências antigas sejam resolvidas. Em produção, seria particionada por data (ver arquitetura). |

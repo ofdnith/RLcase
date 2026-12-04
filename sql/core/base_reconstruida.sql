@@ -1,7 +1,9 @@
 -- Base reconstruída: uma linha por data-alvo × terminal × horizonte × execução.
--- A previsão é a espinha (define as linhas); as demais fontes entram por LEFT JOIN
--- na mesma chave, então informação ausente vira nulo e nunca exclui a linha.
-CREATE OR REPLACE TABLE core.base_reconstruida AS
+-- A previsão é a espinha (define as linhas); as demais fontes entram por LEFT JOIN na mesma chave,
+-- então informação ausente vira nulo e nunca exclui a linha.
+--
+-- Carga incremental: este SELECT é calculado só para as chaves afetadas pelo lote
+-- (tabela temporária chaves_afetadas) e aplicado com MERGE (insere chave nova, atualiza chave existente).
 SELECT
     p.date,
     p.terminal,
@@ -27,9 +29,9 @@ SELECT
     e.source,
     e.ingestion_ts_brt    AS ingestion_ts
 FROM staging.previsao p
-LEFT JOIN staging.realizado         r USING (date, terminal, horizonte, run_id)
-LEFT JOIN staging.indicadores_porto i USING (date, terminal, horizonte, run_id)
-LEFT JOIN staging.fila_porto        f USING (date, terminal, horizonte, run_id)
-LEFT JOIN staging.chuva             c USING (date, terminal, horizonte, run_id)
-LEFT JOIN staging.execucoes         e USING (run_id)
-ORDER BY p.date, p.terminal, p.horizonte, p.run_id;
+JOIN chaves_afetadas                 k USING (date, terminal, horizonte, run_id)
+LEFT JOIN staging.realizado          r USING (date, terminal, horizonte, run_id)
+LEFT JOIN staging.indicadores_porto  i USING (date, terminal, horizonte, run_id)
+LEFT JOIN staging.fila_porto         f USING (date, terminal, horizonte, run_id)
+LEFT JOIN staging.chuva              c USING (date, terminal, horizonte, run_id)
+LEFT JOIN staging.execucoes          e USING (run_id)

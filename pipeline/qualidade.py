@@ -16,14 +16,26 @@ CHECAGENS = [
     # Chave única em cada fonte depois do staging: se falhar, um JOIN multiplicaria linhas.
     *[
         Checagem(f"chave única em staging.{t}",
-                 f"SELECT count(*) - count(DISTINCT (date, terminal, horizonte, run_id)) FROM staging.{t}",
+                 f"SELECT count(*) - count(DISTINCT (date, terminal, horizonte, run_id)) FROM staging.{t} "
+                 "WHERE run_id IS NOT NULL AND terminal IS NOT NULL",  # pendentes não têm chave ainda
                  bloqueia=True)
         for t in ["previsao", "realizado", "fila_porto", "indicadores_porto", "chuva"]
     ],
-    Checagem("realizado sem terminal no de-para",
-             "SELECT count(*) FROM staging.realizado WHERE terminal IS NULL", bloqueia=True),
-    Checagem("realizado sem execução correspondente (ingestion_ts)",
-             "SELECT count(*) FROM staging.realizado WHERE run_id IS NULL", bloqueia=True),
+    Checagem("realizado pendente: sem terminal no de-para",
+             "SELECT count(*) FROM staging.realizado WHERE terminal IS NULL", bloqueia=False),
+    # Valores conflitantes para a mesma chave dentro do MESMO arquivo: não há como saber qual vale.
+    Checagem("conflito na mesma carga: previsão",
+             "SELECT count(*) FROM (SELECT date, terminal, horizonte, run_id, _carga FROM raw.previsao GROUP BY ALL "
+             "HAVING count(DISTINCT (produtividade_media, horas, unload_count)) > 1)", bloqueia=True),
+    Checagem("conflito na mesma carga: fila",
+             "SELECT count(*) FROM (SELECT date, terminal, horizonte, run_id, metrica, _carga FROM raw.fila_porto "
+             "GROUP BY ALL HAVING count(DISTINCT valor) > 1)", bloqueia=True),
+    Checagem("conflito na mesma carga: chuva",
+             "SELECT count(*) FROM (SELECT data, cod_terminal, horizonte, run_id, referencia, _carga FROM raw.chuva "
+             "GROUP BY ALL HAVING count(DISTINCT chuva_mm) > 1)", bloqueia=True),
+    # Pendentes: o controle de execuções pode chegar depois do realizado; resolve-se no próximo lote.
+    Checagem("realizado pendente: sem execução correspondente (ingestion_ts)",
+             "SELECT count(*) FROM staging.realizado WHERE run_id IS NULL", bloqueia=False),
     Checagem("horizonte fora de 0..7",
              "SELECT count(*) FROM staging.previsao WHERE horizonte NOT BETWEEN 0 AND 7", bloqueia=True),
     Checagem("indicadores em partição de mês diferente da data",
