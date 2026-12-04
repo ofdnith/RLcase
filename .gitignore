@@ -1,0 +1,12 @@
+# Dados e enunciado do case não são versionados (ver README)
+dados
+dados/
+*.docx
+output/
+.env
+*.pem
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.venv/
+.DS_Store
