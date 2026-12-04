@@ -51,3 +51,12 @@ O pipeline gera `output/qualidade/relatorio_qualidade.md`. Os números abaixo v�
 | 21 | Realizado cuja execução ou terminal ainda não está no controle fica "pendente" (aviso, não bloqueio). | As fontes chegam em horários diferentes. Quando o controle chega, a staging é recalculada e as chaves passam a casar. |
 | 22 | Core atualizado por `MERGE` só nas chaves afetadas pelo lote. Se o controle (execuções ou de-para) mudar, recalcula tudo. | Recalcular só o que mudou é o que escala em produção. Uma mudança no controle pode afetar qualquer linha. |
 | 23 | Staging recalculada inteira a partir da raw a cada lote. | Com este volume é instantâneo, e garante que pendências antigas sejam resolvidas. Em produção, seria particionada por data (ver arquitetura). |
+
+## Acurácia e alerta
+
+| # | Decisão | Por quê |
+|---|---------|---------|
+| 24 | WAPE como métrica principal, com MAE, viés e RMSE de apoio. Sem MAPE. | Ver `docs/acuracia_e_alerta.md`. O MAPE é indefinido com realizado = 0. |
+| 25 | Acurácia medida na base **consolidada** (versão vigente). | É a previsão que valeu para a operação; versões substituídas não devem pesar. |
+| 26 | Alerta: WAPE de 14 dias vs. 60 dias anteriores, ≥ 1,5× e ≥ 10 p.p., com amostra mínima de 30 e 60 pares. | Compara cada terminal com o seu próprio normal. Os limites são parâmetros (`alerts.parametros`) a calibrar com a operação. |
+| 27 | A última data-alvo (13/01/2026, 53% de realizado = 0) **não** é excluída, mas é sinalizada. | Excluir dados por suspeita esconderia uma possível parada real. Os alertas com menos de 3 dias ficam como "novos". |

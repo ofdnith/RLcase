@@ -4,7 +4,7 @@ Case técnico **Dev Fullstack Dados**. Reconstrói uma base analítica a partir 
 consolida a versão vigente das previsões e (próximas etapas) mede a acurácia, gera alertas e serve
 os resultados por API e app web.
 
-> Status: **etapa 1 de 6**, reconstrução e consolidação. Este README será completado nas próximas etapas.
+> Status: **etapas 1 e 2 de 6**: reconstrução, consolidação, carga incremental, acurácia e alerta. Este README será completado nas próximas etapas.
 
 ## Pré-requisitos
 
@@ -57,6 +57,8 @@ Um lote pode trazer qualquer subconjunto das fontes (por exemplo, só o realizad
 | 1. Staging | Padroniza tipos, fuso, terminal, pivots, duplicatas e reenvios | `sql/staging/*.sql` | `output/rlcase.duckdb`, schema `staging` |
 | 2. Base reconstruída | Junta tudo: 15.647 linhas × 23 colunas | `sql/core/base_reconstruida.sql` | `output/base_reconstruida.csv` / `.parquet` |
 | 3. Base consolidada | Versão vigente de cada previsão: 14.857 linhas | `sql/core/base_consolidada.sql` | `output/base_consolidada.csv` / `.parquet` |
+| 4. Acurácia | WAPE, MAE, viés e RMSE por terminal, horizonte e terminal × horizonte | `sql/metrics/*.sql` | `output/acuracia/*.csv`, schema `metrics` |
+| 5. Alerta | Terminais cuja previsão piorou nos últimos 14 dias e desde quando | `sql/alerts/alerta_degradacao.sql` | `output/alertas/*.csv`, schema `alerts` |
 | Qualidade | Checagens que bloqueiam ou só avisam | `pipeline/qualidade.py` | log no terminal + tabela `quality.checagens` |
 | Relatório de qualidade | Perfil das fontes e colunas, consistência entre fontes, cobertura por terminal | `pipeline/relatorio_qualidade.py` | `output/qualidade/relatorio_qualidade.md` e `perfil_colunas.csv` |
 
@@ -67,6 +69,14 @@ O pipeline é **idempotente** também no cenário real, com lotes novos e reproc
 - `tests/test_base_real.py`: 15.647 linhas, as 23 colunas na ordem do enunciado, **as 20 linhas da amostra oficial batendo campo a campo**, consolidação com uma linha por chave, e idempotência.
 - `tests/test_incremental.py`: carga lote a lote, lote repetido e lotes fora de ordem dão a mesma base da carga completa.
 - `tests/test_transformacoes.py`: um pacote de dados sintético, gerado no teste, com as mesmas armadilhas (fuso, epoch, vírgula decimal, duplicatas, reprocessamento). Roda no CI, onde os dados reais não estão.
+
+## Resultados principais
+
+- **Acurácia geral: WAPE 22,5%**, sem viés relevante no agregado. O erro sobe de 19,5% (D0) para 22,2% (D1) e depois estabiliza perto de 23%.
+- Pior terminal com amostra suficiente: **T09 (WAPE 40,9%, superestima 21%)**.
+- **Alertas ativos em 13/01/2026: T23 (desde 02/01) e T21 (desde 18/12), confirmados**, mais T03, T05 e T17 como novos.
+
+Detalhes, métricas e a regra de alerta em [docs/acuracia_e_alerta.md](docs/acuracia_e_alerta.md).
 
 ## Premissas e decisões
 
