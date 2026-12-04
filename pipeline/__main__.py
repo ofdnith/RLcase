@@ -18,7 +18,7 @@ from pathlib import Path
 
 import duckdb
 
-from pipeline import config, qualidade, raw, relatorio_qualidade
+from pipeline import analise, config, qualidade, raw, relatorio_qualidade
 
 ETAPAS_STAGING = ["terminais", "execucoes", "previsao", "realizado",
                   "fila_porto", "indicadores_porto", "chuva"]
@@ -87,12 +87,14 @@ def exportar(con: duckdb.DuckDBPyConnection) -> None:
         "alertas/ativos": ("alerts.ativos", "piora_pp DESC, terminal"),
         "alertas/episodios": ("alerts.episodios", "terminal, inicio"),
         "alertas/wape_diario": ("alerts.wape_diario", "terminal, date"),
+        "analise/erro_por_fator": ("analysis.erro_por_fator", "fator, ordem"),
+        "analise/amplitude_por_fator": ("analysis.amplitude_por_fator", "amplitude DESC"),
     }
     for nome, (tabela, ordenar) in tabelas.items():
         destino = config.OUTPUT_DIR / f"{nome}.csv"
         destino.parent.mkdir(parents=True, exist_ok=True)
         con.execute(f"COPY (SELECT * FROM {tabela} ORDER BY {ordenar}) TO '{destino.as_posix()}' (HEADER)")
-    print(f"  {config.OUTPUT_DIR / 'acuracia'}/*.csv e {config.OUTPUT_DIR / 'alertas'}/*.csv")
+    print(f"  {config.OUTPUT_DIR}/acuracia, alertas e analise (*.csv)")
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -114,7 +116,7 @@ def main(argv: list[str] | None = None) -> None:
 
     con = duckdb.connect(str(config.DB_PATH))
     con.execute("SET TimeZone = 'UTC'")  # resultado não depende do fuso da máquina
-    for schema in ("staging", "core", "metrics", "alerts"):
+    for schema in ("staging", "core", "metrics", "alerts", "analysis"):
         con.execute(f"CREATE SCHEMA IF NOT EXISTS {schema}")
     con.execute(_sql("raw", "tabelas"))
 
@@ -156,6 +158,10 @@ def main(argv: list[str] | None = None) -> None:
     for t, desde, situacao, base, rec in con.execute(
             "SELECT terminal, em_alerta_desde, situacao, wape_base, wape_recente FROM alerts.ativos").fetchall():
         print(f"  ALERTA {t} desde {desde} ({situacao}): WAPE {base:.0%} -> {rec:.0%}")
+
+    con.execute(_sql("analysis", "base_erro"))
+    analise.gerar(con)
+    print("  análise do erro por fator: analysis.erro_por_fator")
 
     print("6/6 Exportação")
     exportar(con)

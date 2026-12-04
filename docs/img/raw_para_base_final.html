@@ -1,0 +1,74 @@
+<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><style>
+:root{--prev:#257de0;--real:#f47230;--fila:#00b894;--ind:#d28e05;--chuva:#e24d8b;--ctrl:#6a4ce2;--calc:#666666;--txt:#191919;--sec:#666;--line:#e5e7eb}
+*{box-sizing:border-box}body{margin:0;font:13px/1.35 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--txt);background:#fff;width:1640px;padding:28px}
+h1{font-size:20px;margin:0 0 4px}.sub{color:var(--sec);margin:0 0 20px}
+.grid{display:grid;grid-template-columns:520px 360px 1fr;gap:22px;align-items:start}
+h2{font-size:14px;margin:0 0 10px;text-transform:uppercase;letter-spacing:.04em;color:var(--sec)}
+.card{border:1px solid var(--line);border-left:5px solid var(--c);border-radius:6px;padding:8px 10px;margin-bottom:9px;background:#fff}
+.card .t{font-weight:600;display:flex;justify-content:space-between}.card .t span{font-weight:400;color:var(--sec)}
+.fmt{color:var(--sec);font-size:12px;margin:2px 0 4px}.cols{font-family:ui-monospace,Menlo,monospace;font-size:11.5px;color:#333}
+.q{font-size:11.5px;color:#9a3412;margin-top:3px}
+.step{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin-bottom:9px;font-size:12.5px}
+.step b{display:block;margin-bottom:2px}.arrow{text-align:center;color:var(--sec);font-size:18px;margin:-4px 0 4px}
+table{border-collapse:collapse;width:100%;font-size:12.5px}td{padding:3.5px 6px;border-bottom:1px solid var(--line)}
+td.n{color:var(--sec);width:22px;text-align:right}td.col{font-family:ui-monospace,Menlo,monospace}
+td.src{white-space:nowrap}.dot{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;background:var(--c);vertical-align:0}
+tr.key td.col{font-weight:700}.how{color:var(--sec)}
+.legend{display:flex;flex-wrap:wrap;gap:14px;margin:14px 0 0;font-size:12px}.foot{margin-top:12px;color:var(--sec);font-size:12px}
+.tot{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin-top:10px;font-size:12.5px}
+</style></head><body>
+<h1>Da camada raw à base final</h1>
+<p class="sub">Case RLcase · 6 fontes → raw (texto, só acréscimo) → staging (tipos, fuso, pivots, versões) → base reconstruída (15.647 × 23) e consolidada (14.857)</p>
+<div class="grid">
+<div><h2>1 · Raw (como chegou)</h2>
+<div class="card" style="--c:var(--prev)"><div class="t">raw.previsao <span>15.647 linhas</span></div><div class="fmt">CSV, separador vírgula</div><div class="cols">date · terminal · horizonte · run_id · produtividade_media · horas · unload_count</div></div>
+<div class="card" style="--c:var(--real)"><div class="t">raw.realizado <span>15.160 linhas</span></div><div class="fmt">JSON Lines aninhado</div><div class="cols">chave{data_alvo_epoch_ms, terminal_id, data_emissao_previsao} · metricas{produtividade_real, avg_idle_time_hours} · ingestion_ts</div><div class="q">data em epoch ms · terminal numérico · sem horizonte · sem run_id · horário UTC</div></div>
+<div class="card" style="--c:var(--fila)"><div class="t">raw.fila_porto <span>54.936 linhas</span></div><div class="fmt">CSV formato longo (1 linha por métrica)</div><div class="cols">date · terminal · horizonte · run_id · metrica · valor</div><div class="q">812 linhas duplicadas idênticas</div></div>
+<div class="card" style="--c:var(--ind)"><div class="t">raw.indicadores_porto <span>15.647 linhas</span></div><div class="fmt">CSV particionado ano=/mes=, separador ;</div><div class="cols">date · terminal · horizonte · run_id · saldo_fiscal_ponderado_descarga · indice_descarga_porto_d-1 · indice_descarga_porto_d1 · ano · mes</div><div class="q">decimal com vírgula · data dd/mm/aaaa</div></div>
+<div class="card" style="--c:var(--chuva)"><div class="t">raw.chuva <span>46.857 linhas</span></div><div class="fmt">Parquet formato longo (D-1, D0, D+1)</div><div class="cols">data · cod_terminal · horizonte · run_id · referencia · chuva_mm</div></div>
+<div class="card" style="--c:var(--ctrl)"><div class="t">raw.execucoes <span>2 linhas</span></div><div class="fmt">CSV de controle</div><div class="cols">run_id · ingestion_ts · source</div><div class="q">horário de Brasília (run_01 10h · run_02 12h)</div></div>
+<div class="card" style="--c:var(--ctrl)"><div class="t">raw.terminais <span>39 linhas</span></div><div class="fmt">CSV de controle (de-para)</div><div class="cols">terminal_id · codigo_terminal</div></div>
+<div class="card" style="--c:var(--calc)"><div class="t">raw.cargas <span>1 linha por arquivo</span></div><div class="fmt">registro de cargas do pipeline</div><div class="cols">carga · fonte · arquivo · hash_sha256 · linhas · lote</div><div class="q">mesmo arquivo (mesmo hash) nunca entra duas vezes</div></div>
+<p class="foot">Toda linha da raw guarda a coluna _carga (ordem de chegada).</p>
+</div>
+<div><h2>2 · Staging (o que é tratado)</h2>
+<div class="step"><b>Versão por chave</b>Reenvio da mesma chave: vale a carga mais recente.</div>
+<div class="step"><b>Realizado</b>epoch → data · terminal_id → T05 (de-para) · horizonte = data-alvo − emissão · ingestion_ts UTC → run_id (13h UTC = run_01, 15h UTC = run_02)</div>
+<div class="step"><b>Fila</b>remove duplicatas → pivot: 4 métricas viram 4 colunas</div>
+<div class="step"><b>Indicadores</b>junta as partições · vírgula → ponto · dd/mm/aaaa → data</div>
+<div class="step"><b>Chuva</b>pivot: D-1, D0, D+1 viram 3 colunas</div>
+<div class="step"><b>Execuções</b>Brasília → UTC (para casar com o realizado) · source</div>
+<div class="arrow">↓</div>
+<div class="step"><b>Base reconstruída</b>A previsão define as linhas. As demais fontes entram por LEFT JOIN na chave<br><b style="display:inline">data × terminal × horizonte × run_id</b>. Ausência vira nulo, nunca exclui linha.<br>Carga incremental: MERGE só das chaves afetadas.</div>
+<div class="arrow">↓</div>
+<div class="step"><b>Base consolidada</b>Por data × terminal × horizonte, vale a execução com maior ingestion_ts (o reprocessamento do run_02 substitui 790 previsões e acrescenta 96).</div>
+<div class="tot"><b>Resultado</b><br>Reconstruída: <b>15.647 linhas × 23 colunas</b> (bate com a amostra oficial)<br>Consolidada: <b>14.857 linhas</b> (versão vigente)</div>
+</div>
+<div><h2>3 · Base final (23 colunas, nesta ordem)</h2>
+<table>
+<tr class="key"><td class="n">1</td><td class="col">date</td><td class="src"><span class="dot" style="--c:var(--prev)"></span>previsão</td><td class="how">chave</td></tr>
+<tr class="key"><td class="n">2</td><td class="col">terminal</td><td class="src"><span class="dot" style="--c:var(--prev)"></span>previsão</td><td class="how">chave</td></tr>
+<tr><td class="n">3</td><td class="col">produtividade_media</td><td class="src"><span class="dot" style="--c:var(--prev)"></span>previsão</td><td class="how">valor previsto</td></tr>
+<tr class="key"><td class="n">4</td><td class="col">horizonte</td><td class="src"><span class="dot" style="--c:var(--prev)"></span>previsão</td><td class="how">chave (0 a 7)</td></tr>
+<tr><td class="n">5</td><td class="col">produtividade_real</td><td class="src"><span class="dot" style="--c:var(--real)"></span>realizado</td><td class="how">metricas.produtividade_real</td></tr>
+<tr><td class="n">6</td><td class="col">avg_idle_time_hours</td><td class="src"><span class="dot" style="--c:var(--real)"></span>realizado</td><td class="how">metricas.avg_idle_time_hours</td></tr>
+<tr><td class="n">7</td><td class="col">fim_de_semana</td><td class="src"><span class="dot" style="--c:var(--calc)"></span>calculado</td><td class="how">1 se date é sábado ou domingo</td></tr>
+<tr><td class="n">8</td><td class="col">unload_count</td><td class="src"><span class="dot" style="--c:var(--prev)"></span>previsão</td><td class="how"></td></tr>
+<tr><td class="n">9</td><td class="col">horas</td><td class="src"><span class="dot" style="--c:var(--prev)"></span>previsão</td><td class="how"></td></tr>
+<tr><td class="n">10</td><td class="col">saldo_fiscal_ponderado_descarga</td><td class="src"><span class="dot" style="--c:var(--ind)"></span>indicadores</td><td class="how">vírgula → ponto</td></tr>
+<tr><td class="n">11</td><td class="col">indice_descarga_porto_d-1</td><td class="src"><span class="dot" style="--c:var(--ind)"></span>indicadores</td><td class="how">vírgula → ponto</td></tr>
+<tr><td class="n">12</td><td class="col">indice_descarga_porto_d1</td><td class="src"><span class="dot" style="--c:var(--ind)"></span>indicadores</td><td class="how">vírgula → ponto</td></tr>
+<tr><td class="n">13</td><td class="col">fila_sum</td><td class="src"><span class="dot" style="--c:var(--fila)"></span>fila</td><td class="how">pivot da métrica</td></tr>
+<tr><td class="n">14</td><td class="col">carregando_sum</td><td class="src"><span class="dot" style="--c:var(--fila)"></span>fila</td><td class="how">pivot da métrica</td></tr>
+<tr><td class="n">15</td><td class="col">max_tempo_fila</td><td class="src"><span class="dot" style="--c:var(--fila)"></span>fila</td><td class="how">pivot da métrica</td></tr>
+<tr><td class="n">16</td><td class="col">max_tempo_carregando</td><td class="src"><span class="dot" style="--c:var(--fila)"></span>fila</td><td class="how">pivot da métrica</td></tr>
+<tr><td class="n">17</td><td class="col">data_previsao</td><td class="src"><span class="dot" style="--c:var(--calc)"></span>calculado</td><td class="how">igual a date (enunciado)</td></tr>
+<tr><td class="n">18</td><td class="col">chuva observada_mm_d0</td><td class="src"><span class="dot" style="--c:var(--chuva)"></span>chuva</td><td class="how">pivot referencia = D0</td></tr>
+<tr><td class="n">19</td><td class="col">chuva observada_mm_d-1</td><td class="src"><span class="dot" style="--c:var(--chuva)"></span>chuva</td><td class="how">pivot referencia = D-1</td></tr>
+<tr><td class="n">20</td><td class="col">chuva observada_mm_d1</td><td class="src"><span class="dot" style="--c:var(--chuva)"></span>chuva</td><td class="how">pivot referencia = D+1</td></tr>
+<tr class="key"><td class="n">21</td><td class="col">run_id</td><td class="src"><span class="dot" style="--c:var(--prev)"></span>previsão</td><td class="how">chave (execução)</td></tr>
+<tr><td class="n">22</td><td class="col">source</td><td class="src"><span class="dot" style="--c:var(--ctrl)"></span>controle</td><td class="how">execucoes.source pelo run_id</td></tr>
+<tr><td class="n">23</td><td class="col">ingestion_ts</td><td class="src"><span class="dot" style="--c:var(--ctrl)"></span>controle</td><td class="how">execucoes, horário de Brasília</td></tr>
+</table>
+<div class="legend"><span><span class="dot" style="--c:var(--prev)"></span>previsão</span><span><span class="dot" style="--c:var(--real)"></span>realizado</span><span><span class="dot" style="--c:var(--fila)"></span>fila do porto</span><span><span class="dot" style="--c:var(--ind)"></span>indicadores</span><span><span class="dot" style="--c:var(--chuva)"></span>chuva</span><span><span class="dot" style="--c:var(--ctrl)"></span>controle</span><span><span class="dot" style="--c:var(--calc)"></span>calculado</span><span><b>negrito</b> = chave da base</span></div>
+</div></div></body></html>

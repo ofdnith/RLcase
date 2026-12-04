@@ -4,7 +4,7 @@ Case técnico **Dev Fullstack Dados**. Reconstrói uma base analítica a partir 
 consolida a versão vigente das previsões e (próximas etapas) mede a acurácia, gera alertas e serve
 os resultados por API e app web.
 
-> Status: **etapas 1 e 2 de 6**: reconstrução, consolidação, carga incremental, acurácia e alerta. Este README será completado nas próximas etapas.
+> Status: **etapas 1 a 3 de 6**: reconstrução, consolidação, carga incremental, acurácia, alerta e análise do erro. Este README será completado nas próximas etapas.
 
 ## Pré-requisitos
 
@@ -29,6 +29,10 @@ python -m pipeline --do-zero
 pip install -r requirements-dev.txt
 pytest -v
 ```
+
+## Da raw à base final
+
+![Da camada raw à base final](docs/img/raw_para_base_final.png)
 
 ## Carga incremental (cenário real: lotes chegando todo dia)
 
@@ -59,6 +63,7 @@ Um lote pode trazer qualquer subconjunto das fontes (por exemplo, só o realizad
 | 3. Base consolidada | Versão vigente de cada previsão: 14.857 linhas | `sql/core/base_consolidada.sql` | `output/base_consolidada.csv` / `.parquet` |
 | 4. Acurácia | WAPE, MAE, viés e RMSE por terminal, horizonte e terminal × horizonte | `sql/metrics/*.sql` | `output/acuracia/*.csv`, schema `metrics` |
 | 5. Alerta | Terminais cuja previsão piorou nos últimos 14 dias e desde quando | `sql/alerts/alerta_degradacao.sql` | `output/alertas/*.csv`, schema `alerts` |
+| 6. Análise do erro | WAPE e viés por faixa de cada fator (horizonte, mês, volume, chuva, fila, ociosidade...) | `sql/analysis/`, `pipeline/analise.py` | `output/analise/*.csv`, schema `analysis` |
 | Qualidade | Checagens que bloqueiam ou só avisam | `pipeline/qualidade.py` | log no terminal + tabela `quality.checagens` |
 | Relatório de qualidade | Perfil das fontes e colunas, consistência entre fontes, cobertura por terminal | `pipeline/relatorio_qualidade.py` | `output/qualidade/relatorio_qualidade.md` e `perfil_colunas.csv` |
 
@@ -76,7 +81,17 @@ O pipeline é **idempotente** também no cenário real, com lotes novos e reproc
 - Pior terminal com amostra suficiente: **T09 (WAPE 40,9%, superestima 21%)**.
 - **Alertas ativos em 13/01/2026: T23 (desde 02/01) e T21 (desde 18/12), confirmados**, mais T03, T05 e T17 como novos.
 
-Detalhes, métricas e a regra de alerta em [docs/acuracia_e_alerta.md](docs/acuracia_e_alerta.md).
+- **O que explica o erro:** deriva temporal (WAPE de 18% em novembro para 49% em janeiro, com a previsão passando a superestimar) e paradas/anomalias operacionais (tempo ocioso é o fator mais importante). Com o que se sabe antes do dia, o erro é quase imprevisível: melhorar pede dados novos.
+
+Detalhes em [docs/acuracia_e_alerta.md](docs/acuracia_e_alerta.md) e [docs/analise_erro.md](docs/analise_erro.md).
+
+## Análise do erro (opcional)
+
+```bash
+pip install -r requirements-analise.txt   # pandas, scikit-learn, matplotlib, nbclient
+python -m analise.explica_erro            # modelo explicativo e gráficos em output/analise/
+python -m analise.gerar_notebook          # executa e salva notebooks/analise_erro.ipynb
+```
 
 ## Premissas e decisões
 
