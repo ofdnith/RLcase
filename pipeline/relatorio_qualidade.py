@@ -57,6 +57,11 @@ CONSISTENCIA = [
      "SELECT count(*) FROM core.base_consolidada "
      "WHERE produtividade_real = 0 AND produtividade_media IS NOT NULL",
      "Zero possivelmente real (parada não prevista) ou falha de medição: fica na conta e é sinalizado."),
+    ("datas com mais de 30% dos realizados = 0 (consolidada)",
+     "SELECT count(*) FROM (SELECT date FROM core.base_consolidada WHERE produtividade_real IS NOT NULL "
+     "GROUP BY 1 HAVING avg((produtividade_real = 0)::INT) > 0.3)",
+     "A última data-alvo (13/01/2026) tem 53% de zeros: realizado provavelmente incompleto no corte. "
+     "Fica na conta, mas é risco para o alerta mais recente (ver premissas)."),
     ("realizado negativo (consolidada)",
      "SELECT count(*) FROM core.base_consolidada WHERE produtividade_real < 0",
      "Produtividade não pode ser negativa: tratado como inválido."),

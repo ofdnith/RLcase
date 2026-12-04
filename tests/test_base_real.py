@@ -74,3 +74,12 @@ def test_relatorio_idempotente(saida_real, tmp_path):
     rodar_pipeline(DADOS_REAIS, tmp_path)
     nome = "qualidade/relatorio_qualidade.md"
     assert (saida_real / nome).read_bytes() == (tmp_path / nome).read_bytes()
+
+
+def test_alertas_ativos_nos_dados_do_case(saida_real):
+    # Resultado de referência (regressão): se mudar, foi uma mudança de regra ou de dados, e precisa ser explicada.
+    ativos = dict(consultar(saida_real, "SELECT terminal, em_alerta_desde::VARCHAR FROM alerts.ativos"))
+    assert ativos["T21"] == "2025-12-18"
+    assert ativos["T23"] == "2026-01-02"
+    geral = consultar(saida_real, "SELECT n, round(wape, 4) FROM metrics.acuracia_geral")[0]
+    assert geral == (13749, 0.2255)

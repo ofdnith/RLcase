@@ -1,4 +1,4 @@
-"""Executa o pipeline: raw -> staging -> core (incremental) -> qualidade -> exportação.
+"""Executa o pipeline: raw -> staging -> core (incremental) -> qualidade -> acurácia e alerta -> exportação.
 
 Uso:
     python -m pipeline                 # carrega a pasta DATA_DIR (arquivos já carregados são ignorados)
@@ -78,6 +78,21 @@ def exportar(con: duckdb.DuckDBPyConnection) -> None:
                     f"FROM ({consulta})) TO '{destino.as_posix()}' (HEADER, DELIMITER ',')")
         con.execute(f"COPY ({consulta}) TO '{destino.with_suffix('.parquet').as_posix()}' (FORMAT parquet)")
         print(f"  {destino} (+ .parquet)")
+    tabelas = {
+        "acuracia/geral": ("metrics.acuracia_geral", "1"),
+        "acuracia/por_horizonte": ("metrics.acuracia_horizonte", "horizonte"),
+        "acuracia/por_terminal": ("metrics.acuracia_terminal", "terminal"),
+        "acuracia/por_terminal_horizonte": ("metrics.acuracia_terminal_horizonte", "terminal, horizonte"),
+        "acuracia/cobertura_por_terminal": ("metrics.cobertura_terminal", "terminal"),
+        "alertas/ativos": ("alerts.ativos", "piora_pp DESC, terminal"),
+        "alertas/episodios": ("alerts.episodios", "terminal, inicio"),
+        "alertas/wape_diario": ("alerts.wape_diario", "terminal, date"),
+    }
+    for nome, (tabela, ordenar) in tabelas.items():
+        destino = config.OUTPUT_DIR / f"{nome}.csv"
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        con.execute(f"COPY (SELECT * FROM {tabela} ORDER BY {ordenar}) TO '{destino.as_posix()}' (HEADER)")
+    print(f"  {config.OUTPUT_DIR / 'acuracia'}/*.csv e {config.OUTPUT_DIR / 'alertas'}/*.csv")
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -99,7 +114,7 @@ def main(argv: list[str] | None = None) -> None:
 
     con = duckdb.connect(str(config.DB_PATH))
     con.execute("SET TimeZone = 'UTC'")  # resultado não depende do fuso da máquina
-    for schema in ("staging", "core"):
+    for schema in ("staging", "core", "metrics", "alerts"):
         con.execute(f"CREATE SCHEMA IF NOT EXISTS {schema}")
     con.execute(_sql("raw", "tabelas"))
 
@@ -111,13 +126,13 @@ def main(argv: list[str] | None = None) -> None:
     if not cargas and ignorados == 0:
         sys.exit(f"Nenhum arquivo de fonte reconhecido em {lote}")
 
-    print("2/5 Staging (padronização e versão mais recente por fonte)")
+    print("2/6 Staging (padronização e versão mais recente por fonte)")
     for nome in ETAPAS_STAGING:
         con.execute(_sql("staging", nome))
         print(f"  staging.{nome}: {_fmt(con.execute(f'SELECT count(*) FROM staging.{nome}').fetchone()[0])} linhas")
     qualidade.rodar(con, "staging")
 
-    print("3/5 Core (MERGE das chaves afetadas)")
+    print("3/6 Core (MERGE das chaves afetadas)")
     afetadas = marcar_chaves_afetadas(con, cargas)
     atualizar_core(con)
     for nome in ("base_reconstruida", "base_consolidada"):
@@ -125,11 +140,24 @@ def main(argv: list[str] | None = None) -> None:
     print(f"  chaves recalculadas neste lote: {_fmt(afetadas)}")
     qualidade.rodar(con, "core")
 
-    print("4/5 Relatório de qualidade")
+    print("4/6 Relatório de qualidade")
     relatorio_qualidade.gerar(con, config.OUTPUT_DIR / "qualidade")
     print(f"  {config.OUTPUT_DIR / 'qualidade' / 'relatorio_qualidade.md'}")
 
-    print("5/5 Exportação")
+    print("5/6 Acurácia e alerta")
+    for camada, nome in (("metrics", "pares"), ("metrics", "acuracia"), ("alerts", "alerta_degradacao")):
+        con.execute(_sql(camada, nome))
+    geral = con.execute("SELECT n, wape, mae, vies FROM metrics.acuracia_geral").fetchone()
+    if geral[0]:
+        n, wape, mae, vies = geral
+        print(f"  acurácia geral: {_fmt(n)} pares, WAPE {wape:.1%}, MAE {mae:.2f}, viés {vies:+.2f}")
+    else:
+        print("  acurácia geral: ainda não há pares previsão × realizado")
+    for t, desde, situacao, base, rec in con.execute(
+            "SELECT terminal, em_alerta_desde, situacao, wape_base, wape_recente FROM alerts.ativos").fetchall():
+        print(f"  ALERTA {t} desde {desde} ({situacao}): WAPE {base:.0%} -> {rec:.0%}")
+
+    print("6/6 Exportação")
     exportar(con)
     con.close()
     print(f"Banco local: {config.DB_PATH}")

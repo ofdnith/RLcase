@@ -1,0 +1,73 @@
+"""Testes da acurácia (valores calculados à mão) e da regra de alerta (série sintética controlada)."""
+
+from datetime import date, timedelta
+from pathlib import Path
+
+import duckdb
+import pytest
+from conftest import consultar
+
+RAIZ = Path(__file__).resolve().parent.parent
+
+
+def test_acuracia_calculada_a_mao(saida_mini):
+    # Único par válido no pacote sintético: T01 (versão vigente run_02), previsto 11,0 x realizado 9,5.
+    # T02 não tem previsão nem realizado: fica fora da conta.
+    n, wape, mae, vies, rmse = consultar(saida_mini, "SELECT n, wape, mae, vies, rmse FROM metrics.acuracia_geral")[0]
+    assert n == 1
+    assert wape == pytest.approx(1.5 / 9.5)
+    assert mae == pytest.approx(1.5)
+    assert vies == pytest.approx(1.5)
+    assert rmse == pytest.approx(1.5)
+    status = dict(consultar(saida_mini, "SELECT terminal, status FROM metrics.pares"))
+    assert status == {"T01": "valido", "T02": "sem_previsao_e_realizado"}
+
+
+def _rodar_alerta(pares: list[tuple]) -> duckdb.DuckDBPyConnection:
+    con = duckdb.connect()
+    con.execute("CREATE SCHEMA metrics; CREATE SCHEMA alerts")
+    con.execute("CREATE TABLE metrics.pares (date DATE, terminal VARCHAR, horizonte INT, previsto DOUBLE, "
+                "realizado DOUBLE, erro DOUBLE, erro_abs DOUBLE, status VARCHAR, realizado_zero BOOLEAN)")
+    con.executemany("INSERT INTO metrics.pares VALUES (?, ?, ?, ?, ?, ?, ?, 'valido', false)",
+                    [(d, t, h, prev, real, prev - real, abs(prev - real)) for d, t, h, prev, real in pares])
+    con.execute((RAIZ / "sql/alerts/alerta_degradacao.sql").read_text(encoding="utf-8"))
+    return con
+
+
+def _serie(terminal: str, inicio: date, dias: int, erro_rel: float, piora_desde: int | None = None,
+           erro_piora: float = 0.0) -> list[tuple]:
+    """4 pares por dia (horizontes 0-3), realizado 10 e previsão com erro relativo controlado."""
+    pares = []
+    for i in range(dias):
+        e = erro_piora if piora_desde is not None and i >= piora_desde else erro_rel
+        for h in range(4):
+            pares.append((inicio + timedelta(days=i), terminal, h, 10 * (1 + e), 10.0))
+    return pares
+
+
+def test_alerta_dispara_para_terminal_que_piorou_e_diz_desde_quando():
+    ini = date(2025, 9, 1)
+    # TA: erro de 10% por 100 dias e, a partir do dia 90, 40%. TB: estável em 10%.
+    con = _rodar_alerta(_serie("TA", ini, 100, 0.10, piora_desde=90, erro_piora=0.40)
+                        + _serie("TB", ini, 100, 0.10))
+    ativos = con.execute("SELECT terminal, em_alerta_desde, situacao FROM alerts.ativos").fetchall()
+    assert [a[0] for a in ativos] == ["TA"]
+    # A janela de 14 dias precisa acumular piora suficiente (>= 1,5x e >= 10 p.p.) antes de disparar:
+    # dispara depois do início da piora, e não antes.
+    desde = ativos[0][1]
+    assert ini + timedelta(days=90) <= desde <= ini + timedelta(days=99)
+    assert ativos[0][2] == "confirmado"
+
+
+def test_alerta_nao_dispara_sem_amostra_minima():
+    # 2 pares por dia na janela recente (< 30 em 14 dias) não podem gerar alerta, mesmo com erro alto.
+    ini = date(2025, 9, 1)
+    pares = [p for p in _serie("TC", ini, 100, 0.10, piora_desde=90, erro_piora=0.80) if p[2] < 2]
+    con = _rodar_alerta(pares)
+    assert con.execute("SELECT count(*) FROM alerts.ativos").fetchone()[0] == 0
+
+
+def test_alerta_nao_dispara_com_piora_absoluta_pequena():
+    # 2% -> 4% dobra o erro (>= 1,5x), mas são só 2 p.p.: abaixo do mínimo de 10 p.p.
+    con = _rodar_alerta(_serie("TD", date(2025, 9, 1), 100, 0.02, piora_desde=80, erro_piora=0.04))
+    assert con.execute("SELECT count(*) FROM alerts.ativos").fetchone()[0] == 0
