@@ -1,4 +1,4 @@
-"""Executa o pipeline do zero: staging -> base reconstruída -> base consolidada -> exportação.
+"""Executa o pipeline do zero: staging -> base reconstruída -> base consolidada -> relatório de qualidade -> exportação.
 
 Idempotente: o banco local é recriado a cada execução e todas as tabelas usam CREATE OR REPLACE,
 então rodar duas vezes produz exatamente o mesmo resultado.
@@ -8,7 +8,7 @@ import sys
 
 import duckdb
 
-from pipeline import config, qualidade
+from pipeline import config, qualidade, relatorio_qualidade
 
 ETAPAS_STAGING = ["terminais", "execucoes", "previsao", "realizado",
                   "fila_porto", "indicadores_porto", "chuva"]
@@ -43,17 +43,21 @@ def main() -> None:
     for schema in ("staging", "core"):
         con.execute(f"CREATE SCHEMA IF NOT EXISTS {schema}")
 
-    print("1/4 Staging (leitura e padronização das 6 fontes)")
+    print("1/5 Staging (leitura e padronização das 6 fontes)")
     for nome in ETAPAS_STAGING:
         executar_sql(con, "staging", nome)
     qualidade.rodar(con, "staging")
 
-    print("2/4 Base reconstruída e 3/4 base consolidada")
+    print("2/5 Base reconstruída e 3/5 base consolidada")
     for nome in ETAPAS_CORE:
         executar_sql(con, "core", nome)
     qualidade.rodar(con, "core")
 
-    print("4/4 Exportação")
+    print("4/5 Relatório de qualidade")
+    relatorio_qualidade.gerar(con, config.DATA_DIR, config.OUTPUT_DIR / "qualidade")
+    print(f"  {config.OUTPUT_DIR / 'qualidade' / 'relatorio_qualidade.md'}")
+
+    print("5/5 Exportação")
     for nome in ETAPAS_CORE:
         destino = config.OUTPUT_DIR / f"{nome}.csv"
         con.execute(

@@ -61,3 +61,16 @@ def test_idempotente(saida_real, tmp_path):
         h1 = hashlib.sha256((saida_real / nome).read_bytes()).hexdigest()
         h2 = hashlib.sha256((tmp_path / nome).read_bytes()).hexdigest()
         assert h1 == h2, f"{nome} mudou entre duas execuções"
+
+
+def test_relatorio_qualidade_numeros_chave(saida_real):
+    itens = dict(consultar(saida_real, "SELECT item, valor FROM quality.consistencia"))
+    assert itens["chaves reprocessadas (existem no run_01 e no run_02)"] == 790
+    assert itens["chaves que só existem no run_02"] == 96
+    assert itens["realizado negativo (consolidada)"] == itens["... dos quais no terminal T21"] == 15
+
+
+def test_relatorio_idempotente(saida_real, tmp_path):
+    rodar_pipeline(DADOS_REAIS, tmp_path)
+    nome = "qualidade/relatorio_qualidade.md"
+    assert (saida_real / nome).read_bytes() == (tmp_path / nome).read_bytes()

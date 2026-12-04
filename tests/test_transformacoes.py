@@ -55,3 +55,18 @@ def test_consolidacao_fica_com_execucao_mais_recente(saida_mini):
     res = consultar(saida_mini, "SELECT terminal, run_id, produtividade_media "
                                 "FROM core.base_consolidada ORDER BY terminal")
     assert res == [("T01", "run_02", 11.0), ("T02", "run_01", None)]
+
+
+def test_checagens_gravadas_no_banco(saida_mini):
+    niveis = dict(consultar(saida_mini, "SELECT nivel, count(*) FROM quality.checagens GROUP BY 1"))
+    assert niveis["bloqueia"] > 0 and niveis["avisa"] > 0
+    assert consultar(saida_mini, "SELECT sum(violacoes) FROM quality.checagens WHERE nivel = 'bloqueia'") == [(0,)]
+
+
+def test_relatorio_de_qualidade(saida_mini):
+    md = (saida_mini / "qualidade" / "relatorio_qualidade.md").read_text(encoding="utf-8")
+    assert "## 3. Consistência entre fontes" in md
+    # fila: 5 linhas brutas (1 duplicada) viram 1 chave pivotada
+    assert "| fila_porto | 5 | 1 | 0 |" in md
+    perfil = dict(consultar(saida_mini, "SELECT coluna, nulos FROM quality.perfil_colunas"))
+    assert perfil["produtividade_media"] == 1
