@@ -8,6 +8,7 @@ um Postgres. A cópia acontece numa única transação: quem lê vê a versão a
 COMMIT e depois a nova inteira, nunca uma carga pela metade. Rodar duas vezes dá o mesmo resultado.
 
 As camadas raw e staging ficam só no DuckDB: são de processamento, não de consumo.
+Views do DuckDB (ex.: metrics.validos) viram tabelas no Postgres.
 """
 
 import os
@@ -63,7 +64,7 @@ def publicar(url: str, db_path=DB_PATH) -> dict[str, int]:
     with duckdb.connect(str(db_path), read_only=True) as origem, psycopg.connect(url) as destino:
         tabelas = origem.execute(
             "SELECT table_schema, table_name FROM information_schema.tables "
-            "WHERE table_schema IN (SELECT unnest($s)) AND table_type = 'BASE TABLE' ORDER BY 1, 2",
+            "WHERE table_schema IN (SELECT unnest($s)) ORDER BY 1, 2",
             {"s": list(SCHEMAS_PUBLICADOS)},
         ).fetchall()
         with destino.transaction(), destino.cursor() as cur:

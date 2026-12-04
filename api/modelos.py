@@ -101,9 +101,36 @@ class PontoSerie(BaseModel):
 class TerminalResumo(BaseModel):
     terminal: str
     wape: float | None
+    vies_pct: float | None
     n: int
     amostra_suficiente: bool
     em_alerta: bool
+    em_alerta_desde: date | None
+    wape_recente: float | None = Field(description="WAPE dos últimos 14 dias na data de referência")
+    wape_base: float | None = Field(description="WAPE dos 60 dias anteriores")
+    n_recente: int | None = Field(description="Pares válidos nos últimos 14 dias")
+
+
+class MetricasMes(BaseModel):
+    mes: date
+    n: int
+    wape: float | None
+    vies_pct: float | None
+
+
+class AcuraciaRecente(BaseModel):
+    data_referencia: date | None
+    wape_recente: float | None
+    wape_base: float | None
+    vies_pct_recente: float | None
+    n_recente: int
+
+
+class PontoPrevistoRealizado(BaseModel):
+    date: date
+    previsto: float | None
+    realizado: float | None
+    status: str
 
 
 class TerminalDetalhe(BaseModel):

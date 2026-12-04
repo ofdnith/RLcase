@@ -10,6 +10,7 @@ RUN pip install -r requirements-api.txt
 COPY pipeline ./pipeline
 COPY sql ./sql
 COPY api ./api
+COPY web ./web
 
 # Usuário sem privilégios: se alguém explorar a API, não ganha root no container.
 RUN useradd --create-home --uid 1000 rlcase && mkdir -p /app/output && chown rlcase /app/output

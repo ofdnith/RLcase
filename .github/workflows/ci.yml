@@ -55,9 +55,9 @@ jobs:
         run: docker compose up --build --detach
       - name: Conferir API
         run: |
-          for i in $(seq 1 60); do curl --fail --silent http://localhost:8000/saude && break; sleep 5; done
-          curl --fail --silent http://localhost:8000/saude | tee /dev/stderr | grep -q '"backend":"postgres"'
-          curl --fail --silent "http://localhost:8000/base?versao=reconstruida" | grep -q '"total":3'
+          for i in $(seq 1 60); do curl --fail --silent http://localhost:8000/api/saude && break; sleep 5; done
+          curl --fail --silent http://localhost:8000/api/saude | tee /dev/stderr | grep -q '"backend":"postgres"'
+          curl --fail --silent "http://localhost:8000/api/base?versao=reconstruida" | grep -q '"total":3'
       - name: Logs em caso de falha
         if: failure()
         run: docker compose logs

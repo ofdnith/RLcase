@@ -1,6 +1,6 @@
 # Opção B: tudo em containers.  docker compose up --build
 # Sobe o Postgres, roda o pipeline uma vez (DuckDB -> publica no Postgres) e então a API.
-#   API: http://localhost:8000/docs
+#   App: http://localhost:8000     API: http://localhost:8000/docs
 # Os dados do case ficam fora da imagem, montados só para leitura a partir de ./dados (ou DADOS_DIR).
 
 x-banco: &banco
@@ -47,7 +47,7 @@ services:
       pipeline:
         condition: service_completed_successfully
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/saude')"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/saude')"]
       interval: 10s
     restart: unless-stopped
 

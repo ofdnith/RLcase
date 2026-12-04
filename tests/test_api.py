@@ -15,10 +15,24 @@ import api.db as db
 from api.main import app
 
 ENDPOINTS = [
-    "/saude", "/acuracia", "/acuracia/terminais", "/acuracia/terminais?somente_suficiente=true",
-    "/acuracia/terminal-horizonte", "/alertas", "/alertas/episodios", "/terminais",
-    "/terminais/T01", "/terminais/T01/serie", "/base", "/base?versao=reconstruida&terminal=T01&horizonte=0",
-    "/base?data_inicio=2025-08-01&data_fim=2025-08-03", "/qualidade", "/analise/fatores",
+    "/api/saude",
+    "/api/acuracia",
+    "/api/acuracia/mensal",
+    "/api/acuracia/recente",
+    "/api/acuracia/terminais",
+    "/api/acuracia/terminais?somente_suficiente=true",
+    "/api/acuracia/terminal-horizonte",
+    "/api/alertas",
+    "/api/alertas/episodios",
+    "/api/terminais",
+    "/api/terminais/T01",
+    "/api/terminais/T01/serie",
+    "/api/terminais/T01/previsto-realizado?horizonte=0",
+    "/api/base",
+    "/api/base?versao=reconstruida&terminal=T01&horizonte=0",
+    "/api/base?data_inicio=2025-08-01&data_fim=2025-08-03",
+    "/api/qualidade",
+    "/api/analise/fatores",
 ]
 
 
@@ -39,16 +53,16 @@ def test_endpoints_respondem_nos_dados_mini(cliente_duckdb, caminho):
 
 @pytest.mark.parametrize("cliente_duckdb", ["saida_mini"], indirect=True)
 def test_erros_previsiveis(cliente_duckdb):
-    assert cliente_duckdb.get("/terminais/T99").status_code == 404
-    assert cliente_duckdb.get("/base?horizonte=8").status_code == 422
-    assert cliente_duckdb.get("/base?versao=outra").status_code == 422
-    assert cliente_duckdb.get("/base?limite=5000").status_code == 422
+    assert cliente_duckdb.get("/api/terminais/T99").status_code == 404
+    assert cliente_duckdb.get("/api/base?horizonte=8").status_code == 422
+    assert cliente_duckdb.get("/api/base?versao=outra").status_code == 422
+    assert cliente_duckdb.get("/api/base?limite=5000").status_code == 422
 
 
 @pytest.mark.parametrize("cliente_duckdb", ["saida_mini"], indirect=True)
 def test_base_mini(cliente_duckdb):
-    consolidada = cliente_duckdb.get("/base").json()
-    reconstruida = cliente_duckdb.get("/base?versao=reconstruida").json()
+    consolidada = cliente_duckdb.get("/api/base").json()
+    reconstruida = cliente_duckdb.get("/api/base?versao=reconstruida").json()
     assert reconstruida["total"] == 3 and consolidada["total"] == 2
     linha = next(x for x in consolidada["linhas"] if x["terminal"] == "T01")
     assert linha["run_id"] == "run_02" and linha["produtividade_media"] == 11.0
@@ -58,18 +72,18 @@ def test_base_mini(cliente_duckdb):
 def test_banco_ausente_responde_503(monkeypatch, tmp_path):
     monkeypatch.setattr(db, "DATABASE_URL", None)
     monkeypatch.setattr(db, "DUCKDB_PATH", tmp_path / "nao_existe.duckdb")
-    r = TestClient(app).get("/saude")
+    r = TestClient(app).get("/api/saude")
     assert r.status_code == 503 and "pipeline" in r.json()["detail"]
 
 
 @pytest.mark.parametrize("cliente_duckdb", ["saida_real"], indirect=True)
 def test_numeros_reais(cliente_duckdb):
     c = cliente_duckdb
-    assert c.get("/saude").json()["linhas_base_reconstruida"] == 15647
-    assert round(c.get("/acuracia").json()["geral"]["wape"], 4) == 0.2255
-    ativos = {a["terminal"]: a["em_alerta_desde"] for a in c.get("/alertas").json()["ativos"]}
+    assert c.get("/api/saude").json()["linhas_base_reconstruida"] == 15647
+    assert round(c.get("/api/acuracia").json()["geral"]["wape"], 4) == 0.2255
+    ativos = {a["terminal"]: a["em_alerta_desde"] for a in c.get("/api/alertas").json()["ativos"]}
     assert ativos["T21"] == "2025-12-18" and ativos["T23"] == "2026-01-02"
-    assert c.get("/acuracia/terminais?somente_suficiente=true").json()[0]["terminal"] == "T09"
+    assert c.get("/api/acuracia/terminais?somente_suficiente=true").json()[0]["terminal"] == "T09"
 
 
 TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL")
@@ -91,7 +105,15 @@ def test_postgres_igual_ao_duckdb(monkeypatch, saida_mini):
     monkeypatch.setattr(db, "DATABASE_URL", TEST_DATABASE_URL)
     via_postgres = {e: cliente.get(e).json() for e in ENDPOINTS}
     for e in ENDPOINTS:
-        if e == "/saude":
+        if e == "/api/saude":
             assert via_postgres[e]["backend"] == "postgres"
             via_postgres[e]["backend"] = via_duckdb[e]["backend"]
         assert via_postgres[e] == via_duckdb[e], e
+
+
+def test_app_web_servido_pela_api():
+    c = TestClient(app)
+    r = c.get("/")
+    assert r.status_code == 200 and "Monitor de Produtividade" in r.text
+    for arquivo in ["/static/app.js", "/static/styles.css", "/static/vendor/echarts.min.js"]:
+        assert c.get(arquivo).status_code == 200, arquivo

@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Monitor de Produtividade</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23163762'/%3E%3Cpath d='M8 21l6-6 4 4 6-8' stroke='%2356A4E0' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header class="topo">
+    <div class="topo-interno">
+      <a class="marca" href="#/painel" aria-label="Início">
+        <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#163762"/><path d="M8 21l6-6 4 4 6-8" stroke="#56A4E0" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span>Monitor de Produtividade</span>
+      </a>
+      <nav class="menu" aria-label="Telas">
+        <a href="#/painel" data-tela="painel">Painel</a>
+        <a href="#/terminal" data-tela="terminal">Terminal</a>
+        <a href="#/comparar" data-tela="comparar">Comparar terminais</a>
+        <a href="#/dados" data-tela="dados">Dados e qualidade</a>
+      </nav>
+      <div class="topo-dir">
+        <span class="pilula" id="data-ref">carregando…</span>
+      </div>
+    </div>
+  </header>
+
+  <main id="conteudo" class="conteudo" tabindex="-1">
+    <div class="carregando"><span></span></div>
+  </main>
+
+  <footer class="rodape">
+    <span>Ambiente de demonstração</span>
+    <a href="/docs" target="_blank" rel="noopener">API</a>
+  </footer>
+
+  <div id="dica" class="dica" role="tooltip" hidden></div>
+  <script src="/static/vendor/echarts.min.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>
