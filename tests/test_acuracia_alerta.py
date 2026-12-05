@@ -31,6 +31,7 @@ def _rodar_alerta(pares: list[tuple]) -> duckdb.DuckDBPyConnection:
     con.executemany("INSERT INTO metrics.pares VALUES (?, ?, ?, ?, ?, ?, ?, 'valido', false)",
                     [(d, t, h, prev, real, prev - real, abs(prev - real)) for d, t, h, prev, real in pares])
     con.execute((RAIZ / "sql/alerts/alerta_degradacao.sql").read_text(encoding="utf-8"))
+    con.execute((RAIZ / "sql/alerts/alerta_cronico.sql").read_text(encoding="utf-8"))
     return con
 
 
@@ -71,6 +72,43 @@ def test_alerta_nao_dispara_com_piora_absoluta_pequena():
     # 2% -> 4% dobra o erro (>= 1,5x), mas são só 2 p.p.: abaixo do mínimo de 10 p.p.
     con = _rodar_alerta(_serie("TD", date(2025, 9, 1), 100, 0.02, piora_desde=80, erro_piora=0.04))
     assert con.execute("SELECT count(*) FROM alerts.ativos").fetchone()[0] == 0
+
+
+def _serie_alternada(terminal: str, inicio: date, dias: int, erro_rel: float) -> list[tuple]:
+    """Como _serie, mas o erro troca de sinal a cada dia (viés perto de zero)."""
+    return [(d, t, h, 10 * (1 + (erro_rel if (d - inicio).days % 2 == 0 else -erro_rel)), real)
+            for d, t, h, _, real in _serie(terminal, inicio, dias, erro_rel)]
+
+
+def test_erro_cronico_pega_terminal_que_sempre_erra_muito():
+    # TA erra 40% o tempo todo: nunca piora contra a própria base, então a degradação não dispara.
+    # O WAPE geral fica em 20% (TA 40%, TB e TC 10%) e 40% >= 1,5 × 20%: erro crônico por "erro alto".
+    ini = date(2025, 9, 1)
+    con = _rodar_alerta(_serie_alternada("TA", ini, 100, 0.40) + _serie_alternada("TB", ini, 100, 0.10)
+                        + _serie_alternada("TC", ini, 100, 0.10))
+    assert con.execute("SELECT count(*) FROM alerts.ativos").fetchone()[0] == 0
+    cronicos = con.execute("SELECT terminal, motivo, situacao FROM alerts.cronicos_ativos").fetchall()
+    assert cronicos == [("TA", "erro alto", "confirmado")]
+
+
+def test_erro_cronico_pega_vies_persistente():
+    # TV erra só 15% (abaixo de 1,5 × WAPE geral), mas sempre para cima: viés de +15% em 100% dos dias.
+    ini = date(2025, 9, 1)
+    con = _rodar_alerta(_serie("TV", ini, 100, 0.15) + _serie_alternada("TB", ini, 100, 0.10)
+                        + _serie_alternada("TC", ini, 100, 0.10))
+    cronicos = con.execute("SELECT terminal, motivo, pct_dias_mesmo_lado FROM alerts.cronicos_ativos").fetchall()
+    assert cronicos == [("TV", "viés persistente", 1.0)]
+
+
+def test_erro_cronico_nao_repete_terminal_em_degradacao_nem_dispara_sem_amostra():
+    ini = date(2025, 9, 1)
+    # TA piora de 10% para 40% (degradação); TC erra 80% mas com 2 pares por dia (< 30 em 14 dias).
+    pares = (_serie("TA", ini, 100, 0.10, piora_desde=90, erro_piora=0.40)
+             + _serie_alternada("TB", ini, 100, 0.10)
+             + [p for p in _serie_alternada("TC", ini, 100, 0.80) if p[2] < 2])
+    con = _rodar_alerta(pares)
+    assert [a[0] for a in con.execute("SELECT terminal FROM alerts.ativos").fetchall()] == ["TA"]
+    assert con.execute("SELECT count(*) FROM alerts.cronicos_ativos").fetchone()[0] == 0
 
 
 def test_analise_por_fator(saida_mini):

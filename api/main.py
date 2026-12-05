@@ -138,6 +138,7 @@ def alertas():
         "data_referencia": _um("SELECT max(date) AS d FROM alerts.wape_diario")["d"],
         "parametros": _um("SELECT * FROM alerts.parametros"),
         "ativos": consultar("SELECT * FROM alerts.ativos ORDER BY em_alerta_desde, terminal"),
+        "cronicos": consultar("SELECT * FROM alerts.cronicos_ativos ORDER BY wape_recente DESC, terminal"),
     }
 
 
@@ -153,15 +154,18 @@ def alertas_episodios(terminal: str | None = None):
 
 @api.get("/terminais", response_model=list[m.TerminalResumo], tags=["terminais"])
 def terminais():
-    """Lista de terminais com WAPE e se estão em alerta hoje."""
+    """Lista de terminais com WAPE e se estão em alerta (degradação ou erro crônico) hoje."""
     return consultar("""
         SELECT c.terminal, a.wape, a.vies_pct, coalesce(a.n, 0) AS n,
                coalesce(a.amostra_suficiente, false) AS amostra_suficiente,
                (al.terminal IS NOT NULL) AS em_alerta, al.em_alerta_desde,
-               w.wape_recente, w.wape_base, w.n_recente
+               w.wape_recente, w.wape_base, w.n_recente,
+               (cr.terminal IS NOT NULL) AS em_erro_cronico, cr.em_alerta_desde AS erro_cronico_desde,
+               cr.motivo AS motivo_cronico
         FROM metrics.cobertura_terminal c
         LEFT JOIN metrics.acuracia_terminal a USING (terminal)
         LEFT JOIN alerts.ativos al USING (terminal)
+        LEFT JOIN alerts.cronicos_ativos cr USING (terminal)
         LEFT JOIN alerts.wape_diario w
                ON w.terminal = c.terminal AND w.date = (SELECT max(date) FROM alerts.wape_diario)
         ORDER BY c.terminal
@@ -181,6 +185,9 @@ def terminal_detalhe(terminal: str):
         "cobertura": _um("SELECT * FROM metrics.cobertura_terminal WHERE terminal = :terminal", p),
         "alerta": _um("SELECT * FROM alerts.ativos WHERE terminal = :terminal", p),
         "episodios": consultar("SELECT * FROM alerts.episodios WHERE terminal = :terminal ORDER BY inicio DESC", p),
+        "erro_cronico": _um("SELECT * FROM alerts.cronicos_ativos WHERE terminal = :terminal", p),
+        "episodios_cronico": consultar(
+            "SELECT * FROM alerts.episodios_cronico WHERE terminal = :terminal ORDER BY inicio DESC", p),
     }
 
 
@@ -189,8 +196,10 @@ def terminal_serie(terminal: str, data_inicio: date | None = None, data_fim: dat
     """WAPE móvel diário (14 dias recentes × 60 de base) usado pela regra de alerta."""
     _terminal_existe(terminal)
     return consultar("""
-        SELECT date, wape_recente, wape_base, vies_pct_recente, n_recente, n_base, em_alerta
-        FROM alerts.wape_diario
+        SELECT w.date, w.wape_recente, w.wape_base, w.vies_pct_recente, w.n_recente, w.n_base, w.em_alerta,
+               c.wape_geral, c.em_alerta_cronico
+        FROM alerts.wape_diario w
+        LEFT JOIN alerts.cronico_diario c USING (terminal, date)
         WHERE terminal = :terminal
           AND (CAST(:data_inicio AS DATE) IS NULL OR date >= :data_inicio)
           AND (CAST(:data_fim AS DATE) IS NULL OR date <= :data_fim)

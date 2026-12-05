@@ -136,8 +136,12 @@ function seloTerminal(t) {
     const dias = diasEntre(t.em_alerta_desde, DADOS_ATE) + 1;
     return dias >= 3 ? '<span class="selo alerta">Em alerta</span>' : '<span class="selo novo">Alerta novo</span>';
   }
+  if (t.em_erro_cronico) return `<span class="selo cronico" data-dica="Erra muito há tempo: ${t.motivo_cronico}">Erro crônico</span>`;
   return t.amostra_suficiente ? '<span class="selo ok">Normal</span>' : '<span class="selo cinza">Poucos dados</span>';
 }
+/* 0 alerta, 1 erro crônico, 2 normal, 3 poucos dados (ordem da coluna Situação) */
+const ordemSituacao = (t) => (t.em_alerta ? 0 : t.em_erro_cronico ? 1 : t.amostra_suficiente ? 2 : 3);
+const classeBarra = (t) => (t.em_alerta ? "alerta" : t.em_erro_cronico ? "cronico" : "");
 function faixa({ titulo, texto, num, rotulo, sub }) {
   return `<section class="faixa entra"><div><h1>${titulo}</h1><p>${texto}</p></div>
     ${num != null ? `<div class="faixa-lado"><div class="faixa-num">${num}</div><div class="faixa-rot">${rotulo}</div></div>` : ""}
@@ -169,19 +173,24 @@ async function telaPainel() {
   ]);
   const g = acc.geral;
   const ativos = alertas.ativos;
+  const cronicos = alertas.cronicos;
   const info14 = Object.fromEntries(terminais.map((t) => [t.terminal, t]));
   const linhas = porTerminal.map((t) => {
     const r = info14[t.terminal] || {};
     const okRecente = (r.n_recente || 0) >= alertas.parametros.min_pares_recente;
-    return { ...t, em_alerta: r.em_alerta, em_alerta_desde: r.em_alerta_desde, wape_recente: okRecente ? r.wape_recente : null,
-      situacao: r.em_alerta ? 0 : t.amostra_suficiente ? 1 : 2 };
+    const l = { ...t, em_alerta: r.em_alerta, em_alerta_desde: r.em_alerta_desde, em_erro_cronico: r.em_erro_cronico,
+      motivo_cronico: r.motivo_cronico, wape_recente: okRecente ? r.wape_recente : null };
+    return { ...l, situacao: ordemSituacao(l) };
   });
   const maxWape = Math.max(...linhas.filter((l) => l.amostra_suficiente).map((l) => l.wape || 0));
 
   conteudo.innerHTML = `
     <div class="secao-titulo entra" style="margin-top:0">
       <h2 style="font-size:26px">Visão geral</h2>
-      ${ativos.length ? `<a class="selo alerta" href="#/terminal/${ativos[0].terminal}" style="text-decoration:none">${ativos.length} terminais em alerta</a>` : '<span class="selo ok">Nenhum terminal em alerta</span>'}
+      <div class="chips">
+        ${ativos.length ? `<a class="selo alerta" href="#/terminal/${ativos[0].terminal}" style="text-decoration:none" data-dica="O erro piorou em relação ao próprio histórico">${ativos.length} em alerta</a>` : '<span class="selo ok">Nenhum terminal em alerta</span>'}
+        ${cronicos.length ? `<a class="selo cronico" href="#/terminal/${cronicos[0].terminal}" style="text-decoration:none" data-dica="Erra muito acima da média do modelo, ou sempre para o mesmo lado">${cronicos.length} com erro crônico</a>` : ""}
+      </div>
     </div>
     <div class="grade g4 entra">
       ${kpi({ rotulo: "WAPE", valor: pct(g.wape), rodape: `14 dias: <b>${pct(recente.wape_recente)}</b> ${deltaChip(recente.wape_recente, recente.wape_base)}`, ajuda: "Soma dos erros absolutos ÷ soma do realizado." })}
@@ -213,7 +222,7 @@ async function telaPainel() {
     $("#tab-vg tbody").innerHTML = ord.map((t) => `
       <tr class="link ${t.amostra_suficiente ? "" : "fraco"}" data-terminal="${t.terminal}">
         <td class="forte">${t.terminal}</td><td>${seloTerminal({ ...t, amostra_suficiente: t.amostra_suficiente })}</td>
-        <td class="num"><div class="barrinha ${t.em_alerta ? "alerta" : ""}"><span class="forte">${pct(t.wape)}</span><i style="width:${t.amostra_suficiente && t.wape ? Math.round((t.wape / maxWape) * 80) : 0}px"></i></div></td>
+        <td class="num"><div class="barrinha ${classeBarra(t)}"><span class="forte">${pct(t.wape)}</span><i style="width:${t.amostra_suficiente && t.wape ? Math.round((t.wape / maxWape) * 80) : 0}px"></i></div></td>
         <td class="num">${t.wape_recente == null ? '<span style="color:var(--texto-3)">—</span>' : pct(t.wape_recente)}</td>
         <td class="num">${num(t.mae, 2)}</td>
         <td class="num">${sinal(t.vies_pct)}</td>
@@ -263,7 +272,8 @@ function graficoHorizonte(el, linhas) {
 async function telaTerminal(terminal) {
   const terminais = await api("/terminais");
   if (!terminal || !terminais.some((t) => t.terminal === terminal)) {
-    const padrao = terminais.find((t) => t.em_alerta) || terminais.find((t) => t.amostra_suficiente) || terminais[0];
+    const padrao = terminais.find((t) => t.em_alerta) || terminais.find((t) => t.em_erro_cronico)
+      || terminais.find((t) => t.amostra_suficiente) || terminais[0];
     history.replaceState(null, "", `#/terminal/${padrao.terminal}`);
     terminal = padrao.terminal;
   }
@@ -274,10 +284,12 @@ async function telaTerminal(terminal) {
   const cob = det.cobertura || {};
   const acc = det.acuracia || {};
   const al = det.alerta;
+  const cr = det.erro_cronico;
   const ultimo = serie.at(-1) || {};
   const grupos = [
     ["Em alerta", terminais.filter((t) => t.em_alerta)],
-    ["Monitorados", terminais.filter((t) => !t.em_alerta && t.amostra_suficiente)],
+    ["Erro crônico", terminais.filter((t) => t.em_erro_cronico)],
+    ["Monitorados", terminais.filter((t) => !t.em_alerta && !t.em_erro_cronico && t.amostra_suficiente)],
     ["Poucos dados", terminais.filter((t) => !t.amostra_suficiente)],
   ];
 
@@ -289,6 +301,11 @@ async function telaTerminal(terminal) {
   if (al) {
     titulo = `${terminal} precisa de atenção`;
     texto = `Desde ${data(al.em_alerta_desde)} a previsão acerta ${pct(acerto(al.wape_recente), 0)}, contra ${pct(acerto(al.wape_base), 0)} antes. ${direcao}`;
+  } else if (cr) {
+    titulo = `${terminal} erra acima do normal há tempo`;
+    texto = cr.motivo === "viés persistente"
+      ? `A previsão fica ${pct(Math.abs(cr.vies_pct_recente), 0)} ${cr.vies_pct_recente > 0 ? "acima" : "abaixo"} do realizado em ${pct(cr.pct_dias_mesmo_lado, 0)} dos dias.`
+      : `Acerta ${pct(acerto(cr.wape_recente), 0)}, contra ${pct(acerto(cr.wape_geral), 0)} do modelo como um todo. ${direcao}`;
   } else if (!resumo.amostra_suficiente) {
     titulo = `${terminal} ainda tem poucos dados`;
     texto = `Só ${num(acc.n || 0)} previsões puderam ser comparadas com o realizado. É cedo para dizer se a previsão é confiável.`;
@@ -303,14 +320,14 @@ async function telaTerminal(terminal) {
         <select id="sel-terminal" aria-label="Terminal">
           ${grupos.filter(([, l]) => l.length).map(([g, l]) => `<optgroup label="${g}">${l.map((t) => `<option value="${t.terminal}" ${t.terminal === terminal ? "selected" : ""}>${t.terminal}</option>`).join("")}</optgroup>`).join("")}
         </select></label>
-      <div class="chips">${terminais.filter((t) => t.em_alerta).map((t) => `<a class="chip em-alerta ${t.terminal === terminal ? "ativo" : ""}" href="#/terminal/${t.terminal}">${t.terminal}</a>`).join("")}</div>
+      <div class="chips">${terminais.filter((t) => t.em_alerta || t.em_erro_cronico).map((t) => `<a class="chip ${t.em_alerta ? "em-alerta" : "em-cronico"} ${t.terminal === terminal ? "ativo" : ""}" href="#/terminal/${t.terminal}">${t.terminal}</a>`).join("")}</div>
     </div>
     ${faixa({ titulo, texto, num: acHoje == null ? "—" : pct(acHoje, 0), rotulo: "acerto últimos 14 dias" })}
     <div class="grade g4 secao entra">
       ${kpi({ rotulo: "Acerto últimos 14 dias", valor: acHoje == null ? "—" : pct(acHoje, 0), rodape: acHoje == null || acAntes == null ? "" : `${acHoje - acAntes < -0.02 ? `<span class="delta pior">▼ ${num((acAntes - acHoje) * 100)} pontos</span>` : acHoje - acAntes > 0.02 ? `<span class="delta melhor">▲ ${num((acHoje - acAntes) * 100)} pontos</span>` : '<span class="delta neutro">estável</span>'} vs ${pct(acAntes, 0)} antes`, ajuda: "Acerto = 100% menos o erro percentual (WAPE)." })}
       ${kpi({ rotulo: "Acerto histórico", valor: pctAcerto(acc.wape), rodape: `desde ${data(serie[0]?.date)}` })}
       ${kpi({ rotulo: "Direção do erro", valor: viesR == null ? "—" : Math.abs(viesR) <= 0.05 ? "Equilibrada" : viesR > 0 ? "Acima" : "Abaixo", rodape: viesR == null || Math.abs(viesR) <= 0.05 ? "últimos 14 dias" : `previsão ${pct(Math.abs(viesR), 0)} ${viesR > 0 ? "acima" : "abaixo"} do realizado` })}
-      ${kpi({ rotulo: al ? "Em alerta há" : "Alertas no período", valor: al ? `${al.dias} <small>${al.dias > 1 ? "dias" : "dia"}</small>` : num(det.episodios.length), rodape: al ? `desde ${data(al.em_alerta_desde)}` : "vezes em que a previsão piorou" })}
+      ${(() => { const at = al || cr; return kpi({ rotulo: al ? "Em alerta há" : cr ? "Erro crônico há" : "Alertas no período", valor: at ? `${at.dias} <small>${at.dias > 1 ? "dias" : "dia"}</small>` : num(det.episodios.length), rodape: at ? `desde ${data(at.em_alerta_desde)}` : "vezes em que a previsão piorou" }); })()}
     </div>
     <div class="grade g2-1 secao entra">
       <div class="card">
@@ -323,6 +340,8 @@ async function telaTerminal(terminal) {
         ${det.episodios.length ? `<ul class="linha-tempo">${det.episodios.slice(0, 8).map((e) => `<li class="${e.fim === DADOS_ATE ? "atual" : ""}">
           <b>${data(e.inicio)} → ${e.fim === DADOS_ATE ? "hoje" : data(e.fim)}</b><small>${e.dias} ${e.dias > 1 ? "dias" : "dia"} · acerto chegou a ${pctAcerto(e.pior_wape_recente)}</small></li>`).join("")}</ul>`
           : '<p class="ajuda" style="margin-top:14px">Nunca entrou em alerta.</p>'}
+        ${det.episodios_cronico.length ? `<h3 style="margin-top:18px">Erro crônico</h3><ul class="linha-tempo cronico">${det.episodios_cronico.slice(0, 5).map((e) => `<li class="${e.fim === DADOS_ATE ? "atual" : ""}">
+          <b>${data(e.inicio)} → ${e.fim === DADOS_ATE ? "hoje" : data(e.fim)}</b><small>${e.dias} ${e.dias > 1 ? "dias" : "dia"}</small></li>`).join("")}</ul>` : ""}
       </div>
     </div>
     <details class="tecnico secao entra">
@@ -399,7 +418,7 @@ let ordemComparar = { chave: "acerto_recente", desc: false };
 async function telaComparar() {
   const [terminais, matriz] = await Promise.all([api("/terminais"), api("/acuracia/terminal-horizonte")]);
   const linhas = terminais.map((t) => ({
-    ...t, situacao: t.em_alerta ? 0 : t.amostra_suficiente ? 1 : 2,
+    ...t, situacao: ordemSituacao(t),
     recente_ok: t.wape_recente != null && (t.n_recente || 0) >= 30,
     acerto: acerto(t.wape),
     acerto_recente: t.wape_recente != null && (t.n_recente || 0) >= 30 ? acerto(t.wape_recente) : null,
@@ -435,7 +454,7 @@ async function telaComparar() {
     $("#tab-comparar tbody").innerHTML = ordenadas.map((t) => `
       <tr class="link ${t.amostra_suficiente ? "" : "fraco"}" data-terminal="${t.terminal}">
         <td class="forte">${t.terminal}</td><td>${seloTerminal(t)}</td>
-        <td class="num">${t.recente_ok ? `<div class="barrinha ${t.em_alerta ? "alerta" : ""}"><span class="forte">${pct(t.acerto_recente, 0)}</span><i style="width:${Math.round(t.acerto_recente * 90)}px"></i></div>` : `<span style="color:var(--texto-3)" data-dica="Menos de 30 previsões comparadas com o realizado nos últimos 14 dias">sem avaliação recente</span>`}</td>
+        <td class="num">${t.recente_ok ? `<div class="barrinha ${classeBarra(t)}"><span class="forte">${pct(t.acerto_recente, 0)}</span><i style="width:${Math.round(t.acerto_recente * 90)}px"></i></div>` : `<span style="color:var(--texto-3)" data-dica="Menos de 30 previsões comparadas com o realizado nos últimos 14 dias">sem avaliação recente</span>`}</td>
         <td class="num">${t.variacao == null ? "—" : `<span class="delta ${Math.abs(t.variacao) < 0.02 ? "neutro" : t.variacao < 0 ? "pior" : "melhor"}">${t.variacao < 0 ? "▼" : t.variacao > 0 ? "▲" : ""} ${num(Math.abs(t.variacao) * 100)} pts</span>`}</td>
         <td class="num">${pct(t.acerto, 0)}</td>
         <td class="num">${t.vies_pct == null ? "—" : Math.abs(t.vies_pct) <= 0.05 ? '<span style="color:var(--texto-3)">equilibrada</span>' : `${t.vies_pct > 0 ? "acima" : "abaixo"} <span style="color:var(--texto-3)">${pct(Math.abs(t.vies_pct), 0)}</span>`}</td>

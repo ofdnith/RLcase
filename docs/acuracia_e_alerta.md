@@ -52,7 +52,7 @@ anteriores** (todos os horizontes). Alerta quando:
 
 "Desde quando" = início da sequência contínua de dias em alerta até a data de referência (13/01/2026).
 Com menos de 3 dias seguidos, o alerta é **novo** (pode ser oscilação); a partir de 3, **confirmado**.
-Os parâmetros ficam em `alerts.parametros` e são fáceis de calibrar com a operação.
+Os parâmetros ficam em `alerts.parametros`.
 
 Por que assim: janela por calendário (não por número de linhas), comparação com o próprio histórico do
 terminal (cada um tem um nível de erro "normal") e WAPE por volume (dias de baixa produtividade não
@@ -67,6 +67,34 @@ dominam). É SQL puro, então roda igual no DuckDB local e no Postgres/Athena.
 | T03 | 12/01/2026 | novo | 16% → 75% | +62% | Piora nos 2 últimos dias. |
 | T05 | 12/01/2026 | novo | 18% → 58% | +5% | Piora nos 2 últimos dias. |
 | T17 | 12/01/2026 | novo | 25% → 59% | −2% | Piora nos 2 últimos dias. |
+
+## Segundo alerta: erro crônico
+
+A regra acima compara o terminal com o próprio histórico, então um terminal que **sempre** erra muito nunca
+dispara (o T09 tem WAPE de 41% e viés de +21% desde o início). Para esse caso há uma segunda regra
+(`sql/alerts/alerta_cronico.sql`), na mesma janela de 14 dias e com o mesmo mínimo de 30 pares:
+
+* **erro alto**: WAPE dos 14 dias ≥ **1,5×** o WAPE geral do modelo (todos os terminais, pares até o dia D;
+  hoje 22,5%, então o corte fica perto de 34%);
+* **viés persistente**: |viés %| dos 14 dias ≥ **10%** e a previsão ficou do mesmo lado do realizado em
+  **≥ 70%** dos dias com par.
+
+Basta um dos dois. Se o terminal já está em alerta de degradação, vale a degradação (um status por
+terminal). No app, o erro crônico tem cor própria (roxo), separada do laranja da degradação.
+
+| Terminal | Erro crônico desde | Motivo | WAPE 14 dias | Viés % 14 dias |
+|---|---|---|---|---|
+| **T09** | 11/01/2026 | erro alto | 95% | +39% |
+| T19 | 07/01/2026 | viés persistente (79% dos dias abaixo) | 25% | −12% |
+| T01 | 13/01/2026 | erro alto | 40% | +5% |
+
+## Parâmetros são valores iniciais
+
+**Todos** os parâmetros das duas regras são valores iniciais, escolhidos olhando os dados do case: 14 e 60
+dias, 1,5× e 10 p.p., 30 e 60 pares, 3 dias para confirmar, 1,5× o WAPE geral, 10% de viés e 70% dos dias.
+Em produção eles precisam passar pela área de negócio, que sabe quanto erro justifica uma ação e quantos
+alarmes por semana a operação consegue tratar. Por isso ficam numa tabela (`alerts.parametros`) e não
+espalhados no código: calibrar é mudar uma linha e reprocessar.
 
 Atenção: a última data-alvo (13/01) tem 53% dos realizados iguais a zero, o que sugere realizado incompleto no
 corte dos dados. Isso infla o erro dos dias mais recentes. Os alertas "novos" devem ser confirmados no
