@@ -9,6 +9,14 @@ Parameters:
     Type: String
     Default: ofdnith/RLcase
     Description: Repositorio (dono/nome) que pode fazer deploy. So a branch main assume o papel.
+  IdDonoGitHub:
+    Type: String
+    Default: "110494613"
+    Description: ID numerico do dono do repositorio (repos novos usam IDs no claim sub do OIDC).
+  IdRepositorioGitHub:
+    Type: String
+    Default: "1484007665"
+    Description: ID numerico do repositorio.
   EmailAlerta:
     Type: String
     AllowedPattern: ".+@.+\\..+"
@@ -77,7 +85,14 @@ Resources:
             Condition:
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
-                token.actions.githubusercontent.com:sub: !Sub repo:${RepositorioGitHub}:ref:refs/heads/main
+                # Repositorios criados a partir de 15/07/2026 usam o formato imutavel com IDs
+                # (repo:dono@id/nome@id:ref:...). O formato antigo fica aceito tambem.
+                token.actions.githubusercontent.com:sub:
+                  - !Sub repo:${RepositorioGitHub}:ref:refs/heads/main
+                  - !Sub
+                    - repo:${Dono}@${IdDonoGitHub}/${Nome}@${IdRepositorioGitHub}:ref:refs/heads/main
+                    - Dono: !Select [0, !Split ["/", !Ref RepositorioGitHub]]
+                      Nome: !Select [1, !Split ["/", !Ref RepositorioGitHub]]
       Policies:
         - PolicyName: deploy-do-case
           PolicyDocument:
