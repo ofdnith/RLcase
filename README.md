@@ -119,6 +119,7 @@ O pipeline é **idempotente** também no cenário real, com lotes novos e reproc
 - Pior terminal com amostra suficiente: **T09 (WAPE 40,9%, superestima 21%)**.
 - **Alertas ativos em 13/01/2026: T23 (desde 02/01) e T21 (desde 18/12), confirmados**, mais T03, T05 e T17 como novos.
 - **Erro crônico em 13/01/2026: T09 e T01 (erro alto) e T19 (viés persistente).** Todos os parâmetros dos alertas são valores iniciais, a calibrar com a área de negócio.
+- **Sensibilidade da regra** (`alerts.sensibilidade`): 1,5× com 10 p.p. é a combinação com menos alarme que ainda pega T21 em 18/12 e T23 em 02/01. Afrouxar para 1,3× e 5 p.p. antecipa o T21 em 7 dias, com 48% mais dias em alerta.
 
 - **O modelo empata com uma previsão ingênua:** a média do realizado dos 28 dias antes da emissão tem WAPE de 22,2%, contra 22,5% do modelo.
 - **O que explica o erro:** deriva temporal (WAPE de 18% em novembro para 49% em janeiro, com a previsão passando a superestimar) e paradas/anomalias operacionais (tempo ocioso é o fator mais importante). Com o que se sabe antes do dia, o erro é quase imprevisível: melhorar pede dados novos.

@@ -90,6 +90,7 @@ def exportar(con: duckdb.DuckDBPyConnection) -> None:
         "alertas/cronicos_ativos": ("alerts.cronicos_ativos", "wape_recente DESC, terminal"),
         "alertas/episodios_cronico": ("alerts.episodios_cronico", "terminal, inicio"),
         "alertas/cronico_diario": ("alerts.cronico_diario", "terminal, date"),
+        "alertas/sensibilidade": ("alerts.sensibilidade", "fator_piora, piora_minima_pp"),
         "analise/erro_por_fator": ("analysis.erro_por_fator", "fator, ordem"),
         "analise/amplitude_por_fator": ("analysis.amplitude_por_fator", "amplitude DESC"),
         "analise/baseline_comparacao": ("analysis.baseline_comparacao", "recorte, ordem"),
@@ -152,7 +153,7 @@ def main(argv: list[str] | None = None) -> None:
 
     print("5/6 Acurácia e alerta")
     for camada, nome in (("metrics", "pares"), ("metrics", "acuracia"), ("alerts", "alerta_degradacao"),
-                         ("alerts", "alerta_cronico")):
+                         ("alerts", "alerta_cronico"), ("alerts", "sensibilidade")):
         con.execute(_sql(camada, nome))
     geral = con.execute("SELECT n, wape, mae, vies FROM metrics.acuracia_geral").fetchone()
     if geral[0]:

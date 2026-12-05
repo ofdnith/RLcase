@@ -84,6 +84,13 @@ def test_alertas_ativos_nos_dados_do_case(saida_real):
     # Erro crônico: T09 e T01 por erro alto, T19 por viés persistente (sempre abaixo do realizado).
     cronicos = dict(consultar(saida_real, "SELECT terminal, motivo FROM alerts.cronicos_ativos"))
     assert cronicos == {"T09": "erro alto", "T01": "erro alto", "T19": "viés persistente"}
+    # Sensibilidade: os limites atuais pegam T21 em 18/12 e T23 em 02/01 com 35 episódios no histórico;
+    # afrouxar para 1,3× e 5 p.p. antecipa o T21 em 7 dias, ao custo de 48% mais dias em alerta.
+    sens = {(float(f), float(pp)): (ep, dias, t21, t23) for f, pp, ep, dias, t21, t23 in consultar(
+        saida_real, "SELECT fator_piora, piora_minima_pp, episodios, dias_em_alerta, t21_desde::VARCHAR, "
+                    "t23_desde::VARCHAR FROM alerts.sensibilidade")}
+    assert sens[(1.5, 0.10)] == (35, 251, "2025-12-18", "2026-01-02")
+    assert sens[(1.3, 0.05)] == (53, 371, "2025-12-11", "2026-01-01")
     geral = consultar(saida_real, "SELECT n, round(wape, 4) FROM metrics.acuracia_geral")[0]
     assert geral == (13749, 0.2255)
     # Referência ingênua (média do realizado dos 28 dias antes da emissão) empata com o modelo.

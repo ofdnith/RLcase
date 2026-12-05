@@ -88,6 +88,43 @@ terminal). No app, o erro crônico tem cor própria (roxo), separada do laranja 
 | T19 | 07/01/2026 | viés persistente (79% dos dias abaixo) | 25% | −12% |
 | T01 | 13/01/2026 | erro alto | 40% | +5% |
 
+## Sensibilidade dos limites da degradação
+
+`alerts.sensibilidade` (SQL em `sql/alerts/sensibilidade.sql`, CSV em `output/alertas/sensibilidade.csv`) roda a
+regra de degradação no histórico inteiro com 9 combinações de limites, mantendo as janelas e as amostras mínimas.
+No período avaliável (08/08/2025 a 13/01/2026, 12 terminais com amostra suficiente):
+
+| Fator | Piora mínima | Episódios (confirmados) | Terminais que alertaram | Dias em alerta | T21 desde | T23 desde |
+|---|---|---|---|---|---|---|
+| 1,3× | 5 p.p. | 53 (27) | 12 | 371 | 11/12 | 01/01 |
+| 1,3× | 10 p.p. | 42 (24) | 12 | 281 | 18/12 | 02/01 |
+| 1,3× | 15 p.p. | 32 (16) | 11 | 172 | 26/12 | 03/01 |
+| 1,5× | 5 p.p. | 40 (25) | 12 | 282 | 18/12 | 02/01 |
+| **1,5×** | **10 p.p.** | **35 (23)** | **12** | **251** | **18/12** | **02/01** |
+| 1,5× | 15 p.p. | 31 (16) | 11 | 170 | 26/12 | 03/01 |
+| 2× | 5 p.p. | 22 (14) | 10 | 138 | 26/12 | 03/01 |
+| 2× | 10 p.p. | 22 (14) | 10 | 138 | 26/12 | 03/01 |
+| 2× | 15 p.p. | 21 (11) | 9 | 125 | 26/12 | 03/01 |
+
+Como ler:
+
+- **1,5× com 10 p.p. (a regra atual) é a combinação com menos alarme que ainda pega os dois casos reais no
+  mesmo dia.** O T21 entra em 18/12 e o T23 em 02/01, um dia depois de o realizado começar a cair (3,8 em 01/01
+  e zero a partir de 03/01). As outras combinações que pegam nessas datas geram cerca de 12% mais dias em alerta
+  (281 e 282 contra 251).
+- **Afrouxar para 1,3× e 5 p.p. antecipa o T21 em 7 dias (11/12)**, ao custo de 48% mais dias em alerta (371) e
+  53 episódios, muitos de 1 ou 2 dias.
+- **Endurecer para 2× atrasa o T21 em 8 dias (26/12)** e corta o volume pela metade.
+- Com a regra atual, são 23 episódios confirmados em cerca de 5 meses: perto de **um por semana** para a
+  operação olhar.
+
+Essa tabela é o ponto de partida da conversa com o negócio: quanto vale pegar uma degradação uma semana antes,
+contra quantos alarmes a mais a operação aceita tratar.
+
+A regra soma os horizontes D0 a D7 na mesma janela. Isso dá mais amostra por terminal (até 8 pares por dia) e o
+erro varia pouco entre horizontes depois do D1. Se o negócio usar mais um horizonte específico, a mesma regra
+roda filtrando por ele.
+
 ## Parâmetros são valores iniciais
 
 **Todos** os parâmetros das duas regras são valores iniciais, escolhidos olhando os dados do case: 14 e 60
