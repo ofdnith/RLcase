@@ -32,6 +32,7 @@ def _rodar_alerta(pares: list[tuple]) -> duckdb.DuckDBPyConnection:
                     [(d, t, h, prev, real, prev - real, abs(prev - real)) for d, t, h, prev, real in pares])
     con.execute((RAIZ / "sql/alerts/alerta_degradacao.sql").read_text(encoding="utf-8"))
     con.execute((RAIZ / "sql/alerts/alerta_cronico.sql").read_text(encoding="utf-8"))
+    con.execute((RAIZ / "sql/alerts/sensibilidade.sql").read_text(encoding="utf-8"))
     return con
 
 
@@ -109,6 +110,30 @@ def test_erro_cronico_nao_repete_terminal_em_degradacao_nem_dispara_sem_amostra(
     con = _rodar_alerta(pares)
     assert [a[0] for a in con.execute("SELECT terminal FROM alerts.ativos").fetchall()] == ["TA"]
     assert con.execute("SELECT count(*) FROM alerts.cronicos_ativos").fetchone()[0] == 0
+
+
+def test_sensibilidade_bate_com_a_regra_e_limites_mais_duros_alertam_menos():
+    ini = date(2025, 9, 1)
+    # TA piora de 10% para 25% (+15 p.p., 2,5×); TB de 10% para 17% (+7 p.p., 1,7×); TC estável.
+    con = _rodar_alerta(_serie("TA", ini, 100, 0.10, piora_desde=85, erro_piora=0.25)
+                        + _serie("TB", ini, 100, 0.10, piora_desde=85, erro_piora=0.17)
+                        + _serie("TC", ini, 100, 0.10))
+    linhas = con.execute("SELECT fator_piora, piora_minima_pp, episodios, dias_em_alerta, terminais_ativos, atual "
+                         "FROM alerts.sensibilidade ORDER BY 1, 2").fetchall()
+    assert len(linhas) == 9 and sum(1 for linha in linhas if linha[5]) == 1
+    # A linha com os parâmetros atuais reproduz a regra de verdade.
+    atual = next(linha for linha in linhas if linha[5])
+    assert atual[2] == con.execute("SELECT count(*) FROM alerts.episodios").fetchone()[0]
+    assert atual[4] == con.execute("SELECT count(*) FROM alerts.ativos").fetchone()[0] == 1  # só TA
+    # Com o mesmo fator, exigir mais p.p. nunca aumenta o volume de alarme.
+    por_fator = {}
+    for f, _pp, _, dias, _, _ in linhas:
+        por_fator.setdefault(f, []).append(dias)
+    for dias in por_fator.values():
+        assert dias == sorted(dias, reverse=True)
+    # Com 5 p.p. e 1,3×, TB (+7 p.p.) também entra.
+    solto = next(linha for linha in linhas if float(linha[0]) == 1.3 and float(linha[1]) == 0.05)
+    assert solto[4] == 2
 
 
 def test_analise_por_fator(saida_mini):

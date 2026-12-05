@@ -52,9 +52,18 @@ um dia reprocessado muda o WAPE móvel dos 73 dias seguintes (14 da janela recen
 ### Armazenamento em camadas: S3 + Apache Iceberg
 
 O Iceberg dá ao S3 o que o DuckDB dá no case: `MERGE`, transação e esquema. Os snapshots também permitem
-**voltar no tempo**, para responder "o que o app mostrava no dia X" numa auditoria. Os branches permitem o
-padrão *write-audit-publish*: o MERGE grava num branch de auditoria, as checagens bloqueantes rodam ali, e
-só então o branch principal avança.
+**voltar no tempo**, para responder "o que o app mostrava no dia X" numa auditoria.
+
+A qualidade segue o padrão *write-audit-publish*, implementado com o que o Athena faz com certeza:
+
+1. **Write**: o core novo das chaves afetadas é calculado numa tabela temporária (`CREATE TABLE AS`).
+2. **Audit**: as checagens bloqueantes rodam nessa tabela temporária, junto com o core atual.
+3. **Publish**: só se tudo passar, um `MERGE` leva essas chaves para a tabela final, numa transação do Iceberg.
+   A tabela temporária é apagada.
+
+*Descartado:* branches do Iceberg (gravar num branch de auditoria e avançar o principal). É o jeito mais elegante,
+mas é recurso do Spark e de outros motores; a documentação do Athena não mostra suporte. Ficaria para quando o
+processamento migrar para Glue/Spark.
 
 *Descartado:* Redshift como armazenamento principal, porque com esse volume é caro para ficar ligado e o
 lake atende. O Postgres fica só para o serving.
@@ -129,7 +138,7 @@ horário esperado.
 | Registro de cargas | `raw.cargas` no DuckDB | DynamoDB (escrita condicional) |
 | Motor SQL | DuckDB | Athena sobre Iceberg |
 | Orquestração | `python -m pipeline` | Step Functions |
-| Qualidade | `pipeline/qualidade.py` | os mesmos SQLs como passos da máquina de estados, com write-audit-publish |
+| Qualidade | `pipeline/qualidade.py` | os mesmos SQLs como passos da máquina de estados, rodando numa tabela temporária antes do MERGE (write-audit-publish) |
 | Serving | Postgres em Docker + FastAPI (uvicorn) | RDS + ECS Fargate + ALB |
 | App | servido pela API | S3 + CloudFront, com login e WAF |
 | Alertas | tabelas `alerts.*` e tela do app | as mesmas tabelas + SNS |
