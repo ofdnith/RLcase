@@ -14,9 +14,16 @@
 -- "Desde quando": início da sequência contínua de dias em alerta que chega à data de referência
 -- (a última data-alvo com realizado). Um alerta com menos de 3 dias seguidos é marcado como "novo"
 -- (pode ser oscilação); a partir de 3 dias, "confirmado". Os parâmetros ficam em alerts.parametros.
+--
+-- Todos os parâmetros abaixo (desta regra e da de erro crônico, em alerta_cronico.sql) são VALORES
+-- INICIAIS, escolhidos para os dados do case. Em produção eles precisam ser calibrados com a área de
+-- negócio (quanto de piora justifica uma ação, quantos alarmes por semana a operação aceita).
+-- As janelas (14 e 60 dias) estão fixas nos frames das janelas SQL; os demais são lidos daqui.
 CREATE OR REPLACE TABLE alerts.parametros AS
 SELECT 14 AS janela_recente_dias, 60 AS janela_base_dias, 30 AS min_pares_recente, 60 AS min_pares_base,
-       1.5 AS fator_piora, 0.10 AS piora_minima_pp, 3 AS dias_para_confirmar;
+       1.5 AS fator_piora, 0.10 AS piora_minima_pp, 3 AS dias_para_confirmar,
+       -- erro crônico
+       1.5 AS fator_cronico, 0.10 AS vies_cronico_min, 0.70 AS pct_dias_mesmo_lado_min;
 
 CREATE OR REPLACE TABLE alerts.wape_diario AS
 WITH p AS (SELECT * FROM alerts.parametros),

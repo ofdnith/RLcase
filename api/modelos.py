@@ -63,6 +63,28 @@ class AlertaAtivo(BaseModel):
     n_base: int
 
 
+class AlertaCronico(BaseModel):
+    terminal: str
+    em_alerta_desde: date
+    data_referencia: date
+    dias: int
+    situacao: str = Field(description="novo (menos de 3 dias) ou confirmado")
+    motivo: str = Field(description="erro alto, viés persistente ou os dois")
+    wape_recente: float | None = Field(description="WAPE dos últimos 14 dias")
+    wape_geral: float | None = Field(description="WAPE geral do modelo (todos os terminais) até a data")
+    vies_pct_recente: float | None
+    pct_dias_mesmo_lado: float | None = Field(description="Fração dos dias em que a previsão errou para o mesmo lado")
+    n_recente: int
+
+
+class EpisodioCronico(BaseModel):
+    terminal: str
+    inicio: date
+    fim: date
+    dias: int
+    pior_wape_recente: float | None
+
+
 class Episodio(BaseModel):
     terminal: str
     inicio: date
@@ -80,12 +102,16 @@ class ParametrosAlerta(BaseModel):
     fator_piora: float
     piora_minima_pp: float
     dias_para_confirmar: int
+    fator_cronico: float = Field(description="Erro crônico: WAPE 14 dias >= fator × WAPE geral")
+    vies_cronico_min: float = Field(description="Erro crônico: |viés %| mínimo")
+    pct_dias_mesmo_lado_min: float = Field(description="Erro crônico: fração mínima de dias errando para o mesmo lado")
 
 
 class Alertas(BaseModel):
     data_referencia: date | None
     parametros: ParametrosAlerta
     ativos: list[AlertaAtivo]
+    cronicos: list[AlertaCronico] = Field(description="Terminais em erro crônico (fora da degradação)")
 
 
 class PontoSerie(BaseModel):
@@ -96,6 +122,8 @@ class PontoSerie(BaseModel):
     n_recente: int | None
     n_base: int | None
     em_alerta: bool
+    wape_geral: float | None = None
+    em_alerta_cronico: bool | None = None
 
 
 class TerminalResumo(BaseModel):
@@ -109,6 +137,9 @@ class TerminalResumo(BaseModel):
     wape_recente: float | None = Field(description="WAPE dos últimos 14 dias na data de referência")
     wape_base: float | None = Field(description="WAPE dos 60 dias anteriores")
     n_recente: int | None = Field(description="Pares válidos nos últimos 14 dias")
+    em_erro_cronico: bool = False
+    erro_cronico_desde: date | None = None
+    motivo_cronico: str | None = None
 
 
 class MetricasMes(BaseModel):
@@ -140,6 +171,8 @@ class TerminalDetalhe(BaseModel):
     cobertura: Cobertura | None
     alerta: AlertaAtivo | None
     episodios: list[Episodio]
+    erro_cronico: AlertaCronico | None = None
+    episodios_cronico: list[EpisodioCronico] = []
 
 
 class PaginaBase(BaseModel):

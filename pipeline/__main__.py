@@ -87,6 +87,9 @@ def exportar(con: duckdb.DuckDBPyConnection) -> None:
         "alertas/ativos": ("alerts.ativos", "piora_pp DESC, terminal"),
         "alertas/episodios": ("alerts.episodios", "terminal, inicio"),
         "alertas/wape_diario": ("alerts.wape_diario", "terminal, date"),
+        "alertas/cronicos_ativos": ("alerts.cronicos_ativos", "wape_recente DESC, terminal"),
+        "alertas/episodios_cronico": ("alerts.episodios_cronico", "terminal, inicio"),
+        "alertas/cronico_diario": ("alerts.cronico_diario", "terminal, date"),
         "analise/erro_por_fator": ("analysis.erro_por_fator", "fator, ordem"),
         "analise/amplitude_por_fator": ("analysis.amplitude_por_fator", "amplitude DESC"),
     }
@@ -147,7 +150,8 @@ def main(argv: list[str] | None = None) -> None:
     print(f"  {config.OUTPUT_DIR / 'qualidade' / 'relatorio_qualidade.md'}")
 
     print("5/6 Acurácia e alerta")
-    for camada, nome in (("metrics", "pares"), ("metrics", "acuracia"), ("alerts", "alerta_degradacao")):
+    for camada, nome in (("metrics", "pares"), ("metrics", "acuracia"), ("alerts", "alerta_degradacao"),
+                         ("alerts", "alerta_cronico")):
         con.execute(_sql(camada, nome))
     geral = con.execute("SELECT n, wape, mae, vies FROM metrics.acuracia_geral").fetchone()
     if geral[0]:
@@ -158,6 +162,9 @@ def main(argv: list[str] | None = None) -> None:
     for t, desde, situacao, base, rec in con.execute(
             "SELECT terminal, em_alerta_desde, situacao, wape_base, wape_recente FROM alerts.ativos").fetchall():
         print(f"  ALERTA {t} desde {desde} ({situacao}): WAPE {base:.0%} -> {rec:.0%}")
+    for t, desde, motivo, rec in con.execute(
+            "SELECT terminal, em_alerta_desde, motivo, wape_recente FROM alerts.cronicos_ativos").fetchall():
+        print(f"  ERRO CRÔNICO {t} desde {desde} ({motivo}): WAPE 14 dias {rec:.0%}")
 
     con.execute(_sql("analysis", "base_erro"))
     analise.gerar(con)

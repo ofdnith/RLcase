@@ -17,6 +17,9 @@
   --alerta: #f47230;
   --alerta-fundo: #fff1ea;
   --alerta-texto: #b4471a;
+  --cronico: #7c4dbd;
+  --cronico-fundo: #f2ecfa;
+  --cronico-texto: #5b3196;
   --ok: #16875f;
   --ok-fundo: #e6f6ef;
   --cinza-fundo: #eef2f6;
@@ -128,6 +131,10 @@ button, input, select { font: inherit; color: inherit; }
 .selo.ok { background: var(--ok-fundo); color: var(--ok); }
 .selo.cinza { background: var(--cinza-fundo); color: var(--texto-2); }
 .selo.novo { background: #fff6e0; color: #93630a; }
+.selo.cronico { background: var(--cronico-fundo); color: var(--cronico-texto); }
+.chip.em-cronico::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--cronico); }
+.barrinha.cronico i { background: var(--cronico); }
+.linha-tempo.cronico li.atual::before { border-color: var(--cronico); }
 
 /* ---------- controles ---------- */
 .barra-ctrl { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 24px; }

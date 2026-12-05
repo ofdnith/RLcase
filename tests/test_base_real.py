@@ -81,6 +81,9 @@ def test_alertas_ativos_nos_dados_do_case(saida_real):
     ativos = dict(consultar(saida_real, "SELECT terminal, em_alerta_desde::VARCHAR FROM alerts.ativos"))
     assert ativos["T21"] == "2025-12-18"
     assert ativos["T23"] == "2026-01-02"
+    # Erro crônico: T09 e T01 por erro alto, T19 por viés persistente (sempre abaixo do realizado).
+    cronicos = dict(consultar(saida_real, "SELECT terminal, motivo FROM alerts.cronicos_ativos"))
+    assert cronicos == {"T09": "erro alto", "T01": "erro alto", "T19": "viés persistente"}
     geral = consultar(saida_real, "SELECT n, round(wape, 4) FROM metrics.acuracia_geral")[0]
     assert geral == (13749, 0.2255)
 
