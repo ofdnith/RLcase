@@ -92,6 +92,7 @@ def exportar(con: duckdb.DuckDBPyConnection) -> None:
         "alertas/cronico_diario": ("alerts.cronico_diario", "terminal, date"),
         "analise/erro_por_fator": ("analysis.erro_por_fator", "fator, ordem"),
         "analise/amplitude_por_fator": ("analysis.amplitude_por_fator", "amplitude DESC"),
+        "analise/baseline_comparacao": ("analysis.baseline_comparacao", "recorte, ordem"),
     }
     for nome, (tabela, ordenar) in tabelas.items():
         destino = config.OUTPUT_DIR / f"{nome}.csv"
@@ -169,6 +170,11 @@ def main(argv: list[str] | None = None) -> None:
     con.execute(_sql("analysis", "base_erro"))
     analise.gerar(con)
     print("  análise do erro por fator: analysis.erro_por_fator")
+    con.execute(_sql("analysis", "baseline_ingenua"))
+    m, b7, b28 = con.execute("SELECT wape_modelo, wape_media7, wape_media28 FROM analysis.baseline_comparacao "
+                             "WHERE recorte = 'geral'").fetchone() or (None, None, None)
+    if m is not None:
+        print(f"  modelo x previsão ingênua: WAPE {m:.1%} x média 7 dias {b7:.1%} x média 28 dias {b28:.1%}")
 
     print("6/6 Exportação")
     exportar(con)

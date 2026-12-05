@@ -1,0 +1,139 @@
+<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><style>
+@font-face{font-family:"Open Sans";font-weight:400;src:url("../../web/fonts/open-sans-latin-400-normal.woff2") format("woff2")}
+@font-face{font-family:"Open Sans";font-weight:600;src:url("../../web/fonts/open-sans-latin-600-normal.woff2") format("woff2")}
+@font-face{font-family:"Open Sans";font-weight:700;src:url("../../web/fonts/open-sans-latin-700-normal.woff2") format("woff2")}
+@font-face{font-family:"Open Sans";font-weight:800;src:url("../../web/fonts/open-sans-latin-800-normal.woff2") format("woff2")}
+:root{--marinho:#163762;--azul:#257de0;--claro:#56A4E0;--laranja:#f47230;--verde:#16875f;--roxo:#7c4dbd;--vermelho:#a12a2a;--txt:#1b2430;--sec:#5b6676;--linha:#d9e0e7;--fundo:#f4f7fa}
+*{box-sizing:border-box}
+body{margin:0;width:1800px;padding:32px 36px;font:13.5px/1.4 "Open Sans",-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--txt);background:#fff}
+.topo{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:18px}
+h1{font-size:24px;margin:0 0 4px;color:var(--marinho)}
+.sub{color:var(--sec);margin:0}
+.aviso{border:2px solid var(--laranja);color:#9a3c10;background:#fff4ee;border-radius:8px;padding:8px 14px;font-weight:700;font-size:13px;max-width:520px}
+.grade{display:grid;grid-template-columns:1fr 1.15fr 1.25fr;gap:16px}
+.p{background:var(--fundo);border:1px solid var(--linha);border-top:4px solid var(--cor,var(--marinho));border-radius:10px;padding:12px 14px}
+.p h2{margin:0 0 10px;font-size:13px;letter-spacing:.07em;text-transform:uppercase;color:var(--marinho)}
+.p h2 i{font-style:normal;display:inline-block;background:var(--cor,var(--marinho));color:#fff;border-radius:6px;padding:0 7px;margin-right:6px;letter-spacing:0}
+code,.m{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px}
+.c{background:#fff;border:1px solid var(--linha);border-radius:7px;padding:7px 10px;margin-bottom:7px}
+.c b{display:block}
+.c span{color:var(--sec);font-size:12.5px}
+.mini{text-align:center;color:var(--sec);line-height:14px;font-size:14px;margin:-2px 0 3px}
+ol.passos{margin:0;padding:0;list-style:none;counter-reset:n}
+ol.passos li{counter-increment:n;background:#fff;border:1px solid var(--linha);border-radius:7px;padding:6px 10px 6px 38px;margin-bottom:6px;position:relative}
+ol.passos li::before{content:counter(n);position:absolute;left:9px;top:7px;width:20px;height:20px;border-radius:50%;background:var(--azul);color:#fff;font-weight:700;font-size:11.5px;display:flex;align-items:center;justify-content:center}
+ol.passos li.gate::before{background:var(--vermelho)}
+ol.passos li span{display:block;color:var(--sec);font-size:12.3px}
+.falha{border-left:4px solid var(--vermelho);background:#fff;border-radius:7px;padding:6px 10px;font-size:12.5px}
+table{border-collapse:collapse;width:100%;background:#fff;border:1px solid var(--linha);border-radius:7px;overflow:hidden;font-size:12.3px}
+th{background:#e8eef4;text-align:left;padding:5px 7px;color:var(--marinho);font-size:11.5px;text-transform:uppercase;letter-spacing:.04em}
+td{padding:4.5px 7px;border-top:1px solid var(--linha);vertical-align:top}
+td.cam{font-weight:700;white-space:nowrap}
+.tag{display:inline-block;font-size:11px;font-weight:700;border-radius:999px;padding:1px 8px}
+.bloq{background:#fdeaea;color:var(--vermelho)}.avis{background:#fff3d6;color:#8a5d00}
+ul{margin:4px 0 0;padding-left:17px}li{margin:2px 0}
+.dois{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.esteira{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:4px}
+.esteira .e{background:#fff;border:1px solid var(--linha);border-radius:999px;padding:3px 10px;font-size:12px;font-weight:600}
+.esteira .s{color:var(--sec)}
+.esteira .e.ap{border-color:var(--laranja);color:#9a3c10}
+.rodape{margin-top:14px;color:var(--sec);font-size:12px}
+</style></head><body>
+<div class="topo">
+  <div><h1>Arquitetura de produção: detalhe (LLD)</h1>
+  <p class="sub">Componentes, passos do pipeline, tabelas, regras de qualidade, serving, segurança e esteira de entrega.</p></div>
+  <div class="aviso">Arquitetura IDEAL de produção. Não é o que foi construído no case: lá, o mesmo SQL roda em DuckDB local e o serving em Docker Compose.</div>
+</div>
+
+<div class="grade">
+  <!-- 1 -->
+  <div class="p" style="--cor:var(--marinho)"><h2><i>1</i>Ingestão e registro de cargas</h2>
+    <div class="c"><b>S3 landing, um prefixo por fonte</b><span class="m">s3://lake-landing/&lt;fonte&gt;/dt=AAAA-MM-DD/&lt;arquivo&gt;</span></div>
+    <div class="mini">↓ evento ObjectCreated</div>
+    <div class="c"><b>EventBridge → SQS FIFO</b><span>MessageGroupId único: um lote processado por vez, sem duas execuções mexendo nas mesmas chaves. Após 3 falhas, vai para a DLQ e dispara alarme.</span></div>
+    <div class="mini">↓</div>
+    <div class="c"><b>Lambda "registrar carga"</b><span>calcula o SHA-256, grava em <code>raw.cargas</code> (DynamoDB) com escrita condicional: se o hash já existe, encerra sem fazer nada. Copia o arquivo para <code>s3://lake-raw/&lt;fonte&gt;/dt_carga=…/&lt;hash&gt;</code> (imutável, versionamento e Object Lock).</span></div>
+    <div class="mini">↓</div>
+    <div class="c"><b>Inicia a máquina de estados</b><span>com o id da carga e a fonte. Chegou o realizado antes do controle? Ele fica pendente e casa quando o controle chegar.</span></div>
+    <div class="falha"><b>Reprocessamento</b> é só mais um arquivo: entra como carga nova, e o resto do fluxo é o mesmo.</div>
+  </div>
+
+  <!-- 2 -->
+  <div class="p" style="--cor:var(--azul)"><h2><i>2</i>Máquina de estados (Step Functions)</h2>
+    <ol class="passos">
+      <li><b>Raw → staging</b><span>Athena: tipa, converte fuso (America/Sao_Paulo), pivota, tira duplicatas; por chave, fica a carga mais recente</span></li>
+      <li class="gate"><b>Checagens bloqueantes da staging</b><span>chave única, conflito na mesma carga, horizonte 0 a 7</span></li>
+      <li><b>Chaves afetadas</b><span>data × terminal × horizonte × run_id tocadas pela carga (controle mudou: todas)</span></li>
+      <li><b>MERGE no core (branch "audit" do Iceberg)</b><span>base reconstruída e consolidada só das chaves afetadas</span></li>
+      <li class="gate"><b>Checagens bloqueantes do core</b><span>uma linha por previsão, chave única na consolidada</span></li>
+      <li><b>Publica o core</b><span>fast-forward do branch "audit" para "main" (write-audit-publish)</span></li>
+      <li><b>Métricas e alertas</b><span>acurácia das datas afetadas; alertas da janela afetada (até 73 dias depois da data reprocessada)</span></li>
+      <li><b>Checagens de aviso e relatório de qualidade</b><span>gravadas em <code>quality.checagens</code></span></li>
+      <li><b>Publica no RDS e notifica</b><span>tabelas de consumo numa transação; alertas novos ou confirmados vão para o SNS</span></li>
+    </ol>
+    <div class="falha">Qualquer passo vermelho falhou: a execução para, nada chega ao "main" nem ao RDS, o app continua mostrando a versão anterior e o SNS avisa o time de dados.</div>
+  </div>
+
+  <!-- 3 -->
+  <div class="p" style="--cor:var(--claro)"><h2><i>3</i>Tabelas por camada (Iceberg no S3)</h2>
+    <table>
+      <tr><th>Camada</th><th>Tabelas</th><th>Partição</th><th>Escrita</th></tr>
+      <tr><td class="cam">raw</td><td>uma por fonte, tudo texto + <code>_carga</code>, <code>_arquivo</code></td><td>fonte, dt_carga</td><td>só acrescenta</td></tr>
+      <tr><td class="cam">staging</td><td>previsao, realizado, fila_porto, indicadores_porto, chuva, execucoes, terminais</td><td>mês da data-alvo</td><td>recalcula as partições tocadas</td></tr>
+      <tr><td class="cam">core</td><td>base_reconstruida (chave + run_id), base_consolidada (data × terminal × horizonte)</td><td>mês da data-alvo</td><td>MERGE nas chaves afetadas</td></tr>
+      <tr><td class="cam">metrics</td><td>pares, acuracia_geral, _horizonte, _terminal, _terminal_horizonte, cobertura</td><td>mês</td><td>recalcula as datas afetadas</td></tr>
+      <tr><td class="cam">alerts</td><td>parametros, wape_diario, episodios, ativos, cronico_diario, cronicos_ativos</td><td>mês</td><td>recalcula a janela afetada</td></tr>
+      <tr><td class="cam">quality</td><td>checagens (histórico por carga), perfil_colunas, consistencia</td><td>dt_carga</td><td>só acrescenta</td></tr>
+      <tr><td class="cam">analysis</td><td>base_erro, erro_por_fator, baseline_comparacao</td><td>mês</td><td>rodada diária</td></tr>
+    </table>
+    <div class="c" style="margin-top:8px"><b>Versão vigente</b><span>maior <code>ingestion_ts</code> da execução, com a linha inteira vindo dela. Por isso lotes fora de ordem dão o mesmo resultado, e o histórico de versões fica no core e nos snapshots do Iceberg (time travel para auditar "o que o app mostrava no dia X").</span></div>
+  </div>
+
+  <!-- 4 -->
+  <div class="p" style="--cor:var(--vermelho)"><h2><i>4</i>Qualidade: bloqueia × avisa</h2>
+    <div class="dois">
+      <div class="c"><span class="tag bloq">bloqueia</span><ul>
+        <li>chave duplicada na staging ou no core</li>
+        <li>mesma chave com dois valores no mesmo arquivo</li>
+        <li>horizonte fora de 0 a 7</li>
+        <li>base com nº de linhas diferente da previsão</li>
+        <li>arquivo fora do contrato (colunas, tipos)</li></ul></div>
+      <div class="c"><span class="tag avis">avisa</span><ul>
+        <li>previsão nula</li>
+        <li>realizado negativo ou dia com muitos zeros</li>
+        <li>realizado sem execução ou terminal (pendente)</li>
+        <li>fila, chuva ou indicadores sem previsão</li>
+        <li>fonte atrasada em relação ao horário esperado</li></ul></div>
+    </div>
+    <div class="c"><b>Critério</b><span>bloqueia o que deixaria a base errada para todo mundo (publicar errado é pior que atrasar); avisa o que é um fato do dado que a análise deve mostrar, e não esconder.</span></div>
+  </div>
+
+  <!-- 5 -->
+  <div class="p" style="--cor:var(--verde)"><h2><i>5</i>Serving: API, interface e alerta</h2>
+    <div class="c"><b>RDS PostgreSQL Multi-AZ, sub-rede privada</b><span>schemas core, metrics, alerts, quality, analysis; usuário da API só com SELECT</span></div>
+    <div class="c"><b>ECS Fargate (2 tarefas) + ALB</b><span>FastAPI só leitura, <code>/api/*</code>, health check em <code>/api/saude</code>, escala por CPU</span></div>
+    <div class="c"><b>CloudFront → S3 (app) e → ALB (API)</b><span>mesmo domínio, HTTPS (ACM), WAF, login por IAM Identity Center ou Cognito; cache de 5 min na API (dados mudam no máximo algumas vezes por dia)</span></div>
+    <div class="c"><b>Alertas: SNS → e-mail, Teams</b><span>dispara quando um episódio nasce e quando é confirmado (3 dias); a chave terminal × tipo × início fica no DynamoDB para não repetir a mensagem</span></div>
+  </div>
+
+  <!-- 6 -->
+  <div class="p" style="--cor:var(--marinho)"><h2><i>6</i>Segurança, entrega e operação</h2>
+    <div class="c"><b>Segurança</b><ul>
+      <li>contas separadas dev e prod (AWS Organizations)</li>
+      <li>VPC privada com endpoints para S3, Athena, ECR e Secrets Manager; nada do banco exposto</li>
+      <li>um papel IAM por componente (Lambda, Step Functions, ECS); Lake Formation por tabela e coluna</li>
+      <li>KMS em S3, RDS, SQS e SNS; senhas no Secrets Manager com rotação; CloudTrail e GuardDuty</li></ul></div>
+    <div class="c"><b>Esteira (GitHub Actions, OIDC, sem chave fixa)</b>
+      <div class="esteira">
+        <span class="e">PR: ruff + pytest + dados sintéticos</span><span class="s">→</span>
+        <span class="e">terraform plan</span><span class="s">→</span>
+        <span class="e">merge: imagem no ECR (scan)</span><span class="s">→</span>
+        <span class="e">deploy dev + pipeline com dados sintéticos</span><span class="s">→</span>
+        <span class="e ap">aprovação</span><span class="s">→</span>
+        <span class="e">prod (terraform apply, ECS rolling)</span>
+      </div></div>
+    <div class="c"><b>Operação</b><span>CloudWatch: logs de cada passo, métricas (linhas por camada, checagens que falharam, tempo do pipeline), alarme de falha, de DLQ com mensagem e de fonte atrasada</span></div>
+  </div>
+</div>
+<p class="rodape">Visão geral no HLD: docs/img/arquitetura_hld.png. Texto completo, alternativas descartadas e custo em docs/arquitetura.md.</p>
+</body></html>

@@ -2,7 +2,7 @@
 
 Três camadas, da mais simples à mais sofisticada:
 
-1. **Cortes em SQL** (rodam no pipeline, sem dependências extras): `analysis.erro_por_fator` traz WAPE, viés e MAE por faixa de cada fator, e `analysis.amplitude_por_fator` mostra quanto o WAPE varia entre as faixas. CSVs em `output/analise/`.
+1. **Cortes em SQL** (rodam no pipeline, sem dependências extras): `analysis.erro_por_fator` traz WAPE, viés e MAE por faixa de cada fator, `analysis.amplitude_por_fator` mostra quanto o WAPE varia entre as faixas e `analysis.baseline_comparacao` compara o modelo com duas previsões ingênuas (média do realizado dos 7 e dos 28 dias antes da emissão). CSVs em `output/analise/`.
 2. **Modelo explicativo** (`python -m analise.explica_erro`): HistGradientBoosting prevendo o erro relativo de cada previsão (limitado a 200%), com **validação temporal** (treina até 30/11/2025, testa em dez/jan) e importância por permutação no teste.
 3. **Notebook** (`notebooks/analise_erro.ipynb`, gerado e executado por `python -m analise.gerar_notebook`) com gráficos e conclusões.
 
@@ -25,5 +25,6 @@ python -m analise.gerar_notebook
 | 4 | **Volume baixo erra mais em %.** | WAPE de 33% no quartil de menor produtividade prevista contra 19% no maior; 32% contra 18% por número de descargas. Para terminais pequenos, olhar também o MAE. |
 | 5 | **Horizonte importa pouco depois do D1.** | 19,5% no D0, 22,2% no D1 e ~23% do D2 ao D7. |
 | 6 | **Chuva, fim de semana e reprocessamento têm efeito pequeno.** | Amplitude de WAPE de 1 a 3 p.p. entre as faixas. |
+| 7 | **O modelo não ganha de uma previsão ingênua.** | `analysis.baseline_comparacao`: a média do realizado dos últimos 28 dias antes da emissão tem WAPE de 22,2%, contra 22,5% do modelo (mesmos 13.165 pares). A média de 7 dias fica em 22,6%. O modelo só é melhor no D0 (19,4% contra 20,0%). Em janeiro, a média de 7 dias erra menos (40% contra 47%), porque acompanha a queda mais rápido. |
 
 Esses achados alimentam os riscos e evoluções do Bloco 3.
