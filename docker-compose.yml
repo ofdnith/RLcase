@@ -42,7 +42,7 @@ services:
       <<: *banco
       CORS_ORIGENS: ${CORS_ORIGENS:-*}
     ports:
-      - "${API_PORTA:-8000}:8000"
+      - "${API_BIND:-0.0.0.0}:${API_PORTA:-8000}:8000"  # na AWS: API_BIND=127.0.0.1 (só o Caddy fala com a API)
     depends_on:
       pipeline:
         condition: service_completed_successfully

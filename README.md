@@ -13,6 +13,7 @@ uma API e um app web de acompanhamento.
 | 2 | Arquitetura de produção (AWS), em HLD e LLD | [docs/arquitetura.md](docs/arquitetura.md), diagramas em draw.io: [docs/arquitetura.drawio](docs/arquitetura.drawio) (PNGs em `docs/img/`) |
 | 3 | Riscos da previsão atual e evoluções | [docs/riscos_e_evolucoes.md](docs/riscos_e_evolucoes.md) |
 | extra | API, app web de acompanhamento, Docker Compose e CI | seções abaixo |
+| extra | Deploy enxuto na AWS (uma EC2 com HTTPS e senha) | [docs/deploy_aws.md](docs/deploy_aws.md), `deploy/aws/` |
 
 ## Pré-requisitos e versões
 
@@ -67,6 +68,10 @@ docker compose up --build     # Postgres + pipeline (roda uma vez) + API com o a
 ```
 
 O pipeline processa no DuckDB e publica as tabelas de consumo no Postgres numa única transação (`python -m pipeline.publicar`); a API passa a ler do Postgres quando `DATABASE_URL` existe. Os dados do case são montados só para leitura e nunca entram na imagem. O CI sobe esse compose com dados sintéticos e confere a API.
+
+## Deploy na AWS (bônus)
+
+O mesmo compose roda numa EC2 t3.micro em us-east-2. O Caddy fica na frente, com HTTPS automático e usuário e senha. O custo fica em torno de US$ 13 por mês. Os dados vão do computador para a máquina por SSH, sem passar pelo GitHub. O passo a passo, do console à operação, está em [docs/deploy_aws.md](docs/deploy_aws.md). O CI testa essa pilha com `localhost` como domínio.
 
 ## Da raw à base final
 
@@ -183,11 +188,12 @@ api/        API FastAPI (só leitura; DuckDB local ou Postgres)
 web/        app web (HTML, CSS, JS, ECharts e fontes versionados)
 analise/    modelo explicativo e gerador do notebook (opcional)
 tests/      testes com dados sintéticos (rodam no CI) e com os dados reais (rodam onde eles existem)
+deploy/aws/ deploy enxuto numa EC2: compose complementar, Caddyfile e scripts de instalação e envio
 docs/       premissas, acurácia e alerta, análise do erro, arquitetura (Bloco 2), riscos (Bloco 3), diagramas
 ```
 
 ## O que ficou de fora
 
-- **A arquitetura de produção não foi implantada.** O Bloco 2 é o desenho ideal; o que roda aqui é a versão local (DuckDB) e a versão em contêineres (Docker Compose).
+- **A arquitetura de produção não foi implantada.** O Bloco 2 é o desenho ideal; o que roda aqui é a versão local (DuckDB), a versão em contêineres (Docker Compose) e essa mesma versão numa única EC2 ([docs/deploy_aws.md](docs/deploy_aws.md)).
 - **O modelo de previsão não foi refeito.** O case pede medir e alertar; as melhorias estão no Bloco 3.
 - **O dia 13/01/2026, provavelmente incompleto, não foi excluído.** Ele fica sinalizado, porque excluir mudaria o resultado sem confirmação de quem produz o dado.

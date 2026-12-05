@@ -1,0 +1,31 @@
+# Complemento do docker-compose.yml para a EC2 (deploy/aws/subir.sh usa os dois juntos):
+#   docker compose -f docker-compose.yml -f deploy/aws/docker-compose.aws.yml up -d --build
+# Acrescenta o Caddy na frente da API: HTTPS automático (Let's Encrypt) e senha de acesso.
+# A API fica presa em 127.0.0.1 (API_BIND no .env), então de fora só se entra pelo Caddy.
+
+services:
+  caddy:
+    image: public.ecr.aws/docker/library/caddy:2-alpine
+    environment:
+      DOMINIO: ${DOMINIO:?defina DOMINIO no .env}
+      APP_USUARIO: ${APP_USUARIO:?defina APP_USUARIO no .env}
+      APP_SENHA_HASH: ${APP_SENHA_HASH:?defina APP_SENHA_HASH no .env}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/aws/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_dados:/data      # certificados: não perder entre reinícios
+      - caddy_config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+  api:
+    environment:
+      CORS_ORIGENS: https://${DOMINIO}
+
+volumes:
+  caddy_dados:
+  caddy_config:

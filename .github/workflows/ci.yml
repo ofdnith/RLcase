@@ -58,6 +58,24 @@ jobs:
           for i in $(seq 1 60); do curl --fail --silent http://localhost:8000/api/saude && break; sleep 5; done
           curl --fail --silent http://localhost:8000/api/saude | tee /dev/stderr | grep -q '"backend":"postgres"'
           curl --fail --silent "http://localhost:8000/api/base?versao=reconstruida" | grep -q '"total":3'
+      - name: Conferir deploy AWS (Caddy com HTTPS e senha), usando localhost como domínio
+        env:
+          DADOS_DIR: ./ci-dados
+          DOMINIO: localhost
+          APP_USUARIO: avaliador
+          API_BIND: 127.0.0.1
+        run: |
+          export APP_SENHA_HASH="$(docker run --rm public.ecr.aws/docker/library/caddy:2-alpine caddy hash-password --plaintext teste)"
+          docker compose -f docker-compose.yml -f deploy/aws/docker-compose.aws.yml up --build --detach
+          for i in $(seq 1 30); do curl --silent --insecure https://localhost/api/saude && break; sleep 3; done
+          curl --fail --silent --insecure https://localhost/api/saude | grep -q '"backend":"postgres"'
+          test "$(curl --silent --insecure -o /dev/null -w '%{http_code}' https://localhost/)" = 401
+          curl --fail --silent --insecure -u avaliador:teste https://localhost/ | grep -qi '<html'
+          test "$(curl --silent -o /dev/null -w '%{http_code}' http://localhost/)" = 308
       - name: Logs em caso de falha
         if: failure()
-        run: docker compose logs
+        env:
+          DOMINIO: localhost
+          APP_USUARIO: x
+          APP_SENHA_HASH: x
+        run: docker compose -f docker-compose.yml -f deploy/aws/docker-compose.aws.yml logs
