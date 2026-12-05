@@ -150,139 +150,101 @@ let DADOS_ATE = null;
 const acerto = (wape) => (wape == null ? null : Math.max(0, 1 - wape));
 const pctAcerto = (wape) => (wape == null ? "—" : pct(acerto(wape), 0));
 
+const COLUNAS_VG = [
+  { chave: "terminal", rotulo: "Terminal" },
+  { chave: "situacao", rotulo: "Situação" },
+  { chave: "wape", rotulo: "WAPE", num: true },
+  { chave: "wape_recente", rotulo: "WAPE 14 dias", num: true },
+  { chave: "mae", rotulo: "MAE", num: true },
+  { chave: "vies_pct", rotulo: "Viés", num: true },
+  { chave: "rmse", rotulo: "RMSE", num: true },
+  { chave: "n", rotulo: "Previsões", num: true },
+];
+let ordemVG = { chave: "wape", desc: true };
+let mostrarPoucos = false;
+
 async function telaPainel() {
-  const [alertas, acc, recente, mensal, terminais, qualidade] = await Promise.all([
-    api("/alertas"), api("/acuracia"), api("/acuracia/recente"), api("/acuracia/mensal"), api("/terminais"), api("/qualidade"),
+  const [alertas, acc, recente, mensal, porTerminal, terminais] = await Promise.all([
+    api("/alertas"), api("/acuracia"), api("/acuracia/recente"), api("/acuracia/mensal"), api("/acuracia/terminais"), api("/terminais"),
   ]);
+  const g = acc.geral;
   const ativos = alertas.ativos;
-  const confirmados = ativos.filter((a) => a.situacao === "confirmado");
-  const novos = ativos.filter((a) => a.situacao !== "confirmado");
-  const monitorados = terminais.filter((t) => t.amostra_suficiente);
-  const bloqueios = qualidade.checagens.filter((c) => c.nivel === "bloqueia" && c.violacoes > 0).length;
-  const acAtual = acerto(recente.wape_recente);
-  const acAntes = acerto(recente.wape_base);
-  const queda = acAntes - acAtual;
-  const vies = recente.vies_pct_recente;
-  const meses = mensal.filter((m) => m.n >= 300);
-  const melhorMes = meses.reduce((a, b) => (acerto(b.wape) > acerto(a.wape) ? b : a), meses[0]);
-  const ultimoMes = meses.at(-1);
-
-  let manchete;
-  if (queda > 0.1) manchete = "A previsão perdeu confiabilidade nas últimas duas semanas";
-  else if (queda < -0.05) manchete = "A previsão ficou mais confiável nas últimas duas semanas";
-  else manchete = "A previsão segue estável";
-  const sub = [
-    `Acerto de ${pct(acAtual, 0)} nos últimos 14 dias, contra ${pct(acAntes, 0)} nos dois meses anteriores.`,
-    ativos.length ? `${ativos.length} dos ${monitorados.length} terminais precisam de atenção.` : "Nenhum terminal precisa de atenção.",
-    Math.abs(vies) > 0.05 ? `Na média, a previsão está ${pct(Math.abs(vies), 0)} ${vies > 0 ? "acima" : "abaixo"} do que acontece.` : "",
-  ].join(" ");
-
-  const acoes = [];
-  if (melhorMes && ultimoMes && acerto(melhorMes.wape) - acerto(ultimoMes.wape) > 0.1) {
-    acoes.push({ titulo: "Revisar o modelo de previsão", texto: `O acerto caiu de ${pctAcerto(melhorMes.wape)} em ${mesAno(melhorMes.mes)} para ${pctAcerto(ultimoMes.wape)} em ${mesAno(ultimoMes.mes)}. A queda é geral, não de um terminal só: indica mudança na operação que o modelo ainda não aprendeu.`, nivel: "alto" });
-  }
-  if (Math.abs(vies) > 0.1) {
-    acoes.push({ titulo: vies > 0 ? "Planejar com margem abaixo da previsão" : "Planejar com margem acima da previsão", texto: `Nas últimas duas semanas a previsão ficou ${pct(Math.abs(vies), 0)} ${vies > 0 ? "acima" : "abaixo"} da produtividade realizada. Até o modelo ser ajustado, vale descontar essa diferença no planejamento.`, nivel: "medio" });
-  }
-  if (confirmados.length) {
-    acoes.push({ titulo: `Acompanhar ${listaNatural(confirmados.map((a) => a.terminal))} de perto`, texto: `${confirmados.length > 1 ? "Estão" : "Está"} com a previsão bem pior que o normal há ${listaNatural(confirmados.map((a) => `${a.dias} dias (${a.terminal})`))}. Vale checar com a operação se houve parada, obra ou mudança de rotina.`, nivel: "alto", terminais: confirmados.map((a) => a.terminal) });
-  }
-  if (novos.length) {
-    acoes.push({ titulo: `Observar ${listaNatural(novos.map((a) => a.terminal))}`, texto: `Entraram em alerta em ${data(novos[0].em_alerta_desde)}. Se continuar por mais ${alertas.parametros.dias_para_confirmar - novos[0].dias} ${alertas.parametros.dias_para_confirmar - novos[0].dias === 1 ? "dia" : "dias"}, o alerta fica confirmado.`, nivel: "medio", terminais: novos.map((a) => a.terminal) });
-  }
-  if (!acoes.length) acoes.push({ titulo: "Nenhuma ação necessária", texto: "Todos os terminais estão com a previsão dentro do padrão.", nivel: "ok" });
-
-  const par = alertas.parametros;
-  const situacao = (t) => {
-    const a = ativos.find((x) => x.terminal === t.terminal);
-    if (a) return a.situacao === "confirmado" ? "atencao" : "observar";
-    if ((t.n_recente || 0) < par.min_pares_recente) return "semleitura";
-    return "ok";
-  };
-  const ordemSit = { atencao: 0, observar: 1, ok: 2, semleitura: 3 };
-  const ROT_SIT = { atencao: "atenção", observar: "observar", ok: "normal", semleitura: "sem avaliação recente" };
-  const tiles = monitorados.map((t) => ({ ...t, sit: situacao(t) }))
-    .sort((a, b) => ordemSit[a.sit] - ordemSit[b.sit] || (a.wape ?? 0) - (b.wape ?? 0));
-  const contagem = Object.fromEntries(Object.keys(ordemSit).map((k) => [k, tiles.filter((t) => t.sit === k).length]));
+  const info14 = Object.fromEntries(terminais.map((t) => [t.terminal, t]));
+  const linhas = porTerminal.map((t) => {
+    const r = info14[t.terminal] || {};
+    const okRecente = (r.n_recente || 0) >= alertas.parametros.min_pares_recente;
+    return { ...t, em_alerta: r.em_alerta, em_alerta_desde: r.em_alerta_desde, wape_recente: okRecente ? r.wape_recente : null,
+      situacao: r.em_alerta ? 0 : t.amostra_suficiente ? 1 : 2 };
+  });
+  const maxWape = Math.max(...linhas.filter((l) => l.amostra_suficiente).map((l) => l.wape || 0));
 
   conteudo.innerHTML = `
-    <section class="exec-topo entra">
-      <div class="exec-manchete">
-        <span class="exec-data">Situação em ${data(DADOS_ATE)} · última carga ${bloqueios ? "com falha" : "ok"}</span>
-        <h1>${manchete}</h1>
-        <p>${sub}</p>
-      </div>
-      <div class="exec-medidor">
-        <div class="medidor" id="g-medidor"></div>
-        <div class="medidor-rot">acerto da previsão<br><span>últimos 14 dias</span></div>
-      </div>
-    </section>
-
-    <div class="grade g3 secao entra">
-      <div class="card destaque">
-        <h3>Acerto da previsão ${info("Acerto = 100% menos o erro percentual (WAPE). 80% de acerto quer dizer que, somando todos os dias e terminais, a previsão errou 20% da produtividade realizada.")}</h3>
-        <div class="kpi-valor">${pct(acAtual, 0)}</div>
-        <div class="kpi-rodape">${queda > 0.02 ? `<span class="delta pior">▼ ${num(queda * 100)} pontos</span>` : queda < -0.02 ? `<span class="delta melhor">▲ ${num(-queda * 100)} pontos</span>` : '<span class="delta neutro">estável</span>'} vs ${pct(acAntes, 0)} antes</div>
-      </div>
-      <div class="card destaque">
-        <h3>Terminais em atenção</h3>
-        <div class="kpi-valor">${ativos.length} <small>de ${monitorados.length}</small></div>
-        <div class="kpi-rodape">${contagem.atencao} confirmados · ${contagem.observar} novos</div>
-      </div>
-      <div class="card destaque">
-        <h3>Direção do erro</h3>
-        <div class="kpi-valor">${Math.abs(vies) <= 0.05 ? "Equilibrada" : vies > 0 ? "Acima" : "Abaixo"}</div>
-        <div class="kpi-rodape">${Math.abs(vies) <= 0.05 ? "a previsão não erra mais para um lado" : `a previsão está ${pct(Math.abs(vies), 0)} ${vies > 0 ? "acima" : "abaixo"} do realizado`}</div>
-      </div>
+    <div class="secao-titulo entra" style="margin-top:0">
+      <h2 style="font-size:26px">Visão geral</h2>
+      ${ativos.length ? `<a class="selo alerta" href="#/terminal/${ativos[0].terminal}" style="text-decoration:none">${ativos.length} terminais em alerta</a>` : '<span class="selo ok">Nenhum terminal em alerta</span>'}
     </div>
-
-    <div class="grade g2-1 secao entra">
-      <section class="card">
-        <h3>O que fazer agora</h3>
-        <ol class="acoes">${acoes.map((a, i) => `<li class="acao ${a.nivel}"><span class="acao-n">${i + 1}</span><div><b>${a.titulo}</b><p>${a.texto}</p>
-          ${a.terminais ? `<div class="chips">${a.terminais.map((t) => `<a class="chip em-alerta" href="#/terminal/${t}">${t} →</a>`).join("")}</div>` : ""}</div></li>`).join("")}</ol>
-      </section>
-      <section class="card flex">
-        <h3>Acerto mês a mês</h3>
-        <p class="ajuda">Quanto maior, mais confiável a previsão.</p>
-        <div class="grafico" id="g-mensal"></div>
-      </section>
+    <div class="grade g4 entra">
+      ${kpi({ rotulo: "WAPE", valor: pct(g.wape), rodape: `14 dias: <b>${pct(recente.wape_recente)}</b> ${deltaChip(recente.wape_recente, recente.wape_base)}`, ajuda: "Soma dos erros absolutos ÷ soma do realizado." })}
+      ${kpi({ rotulo: "MAE", valor: num(g.mae, 2), rodape: "erro absoluto médio", ajuda: "Média de |previsto − realizado|, na unidade da produtividade." })}
+      ${kpi({ rotulo: "Viés", valor: sinal(g.vies_pct), rodape: `14 dias: <b>${sinal(recente.vies_pct_recente)}</b>`, ajuda: "Soma de (previsto − realizado) ÷ soma do realizado. Positivo: previsão acima do realizado." })}
+      ${kpi({ rotulo: "RMSE", valor: num(g.rmse, 2), rodape: `${num(g.n)} previsões`, ajuda: "Raiz do erro quadrático médio: pesa mais os erros grandes." })}
     </div>
+    <div class="grade g2 secao entra">
+      <div class="card"><h3>WAPE por mês</h3><div class="grafico" id="g-mensal"></div></div>
+      <div class="card"><h3>WAPE por horizonte</h3><div class="grafico" id="g-horizonte"></div></div>
+    </div>
+    <div class="card secao entra">
+      <div class="card-topo"><h3>Erro por terminal</h3><button class="botao sec" id="bt-poucos"></button></div>
+      <div class="tabela-wrap"><table id="tab-vg"><thead></thead><tbody></tbody></table></div>
+    </div>`;
 
-    <section class="card secao entra">
-      <div class="card-topo"><div><h3>Situação dos terminais</h3><p class="ajuda">Cor: situação atual. Número: acerto histórico da previsão. Clique para ver o terminal.</p></div>
-        <div class="legenda"><span><i class="caixa" style="background:var(--alerta)"></i>Atenção (${contagem.atencao})</span><span><i class="caixa" style="background:#f2a600"></i>Observar (${contagem.observar})</span><span><i class="caixa" style="background:var(--ok)"></i>Normal (${contagem.ok})</span><span data-dica="Menos de ${par.min_pares_recente} previsões puderam ser comparadas com o realizado nas últimas duas semanas, em geral porque o terminal teve poucos dias previstos no período. Com tão pouco, não dá para dizer se a previsão piorou."><i class="caixa" style="background:var(--painel)"></i>Sem avaliação recente (${contagem.semleitura})</span></div></div>
-      <div class="ladrilhos">${tiles.map((t) => `<a class="ladrilho ${t.sit}" href="#/terminal/${t.terminal}">
-          <span class="lad-nome">${t.terminal}</span>
-          <span class="lad-valor">${pctAcerto(t.wape)}</span>
-          <span class="lad-rot">${ROT_SIT[t.sit]}</span></a>`).join("")}</div>
-    </section>`;
-
-  // medidor (semicírculo)
-  grafico($("#g-medidor"), {
-    tooltip: false,
-    series: [{
-      type: "gauge", startAngle: 200, endAngle: -20, min: 0, max: 100, radius: "100%", center: ["50%", "62%"],
-      progress: { show: true, width: 16, roundCap: true, itemStyle: { color: acAtual >= 0.75 ? COR.ok : acAtual >= 0.6 ? "#f2a600" : COR.alerta } },
-      axisLine: { lineStyle: { width: 16, color: [[1, "rgba(255,255,255,.35)"]] }, roundCap: true },
-      pointer: { show: false }, axisTick: { show: false }, splitLine: { show: false }, axisLabel: { show: false },
-      anchor: { show: false }, title: { show: false },
-      detail: { valueAnimation: true, offsetCenter: [0, "-6%"], fontSize: 44, fontWeight: 800, color: COR.marinho, formatter: (v) => `${Math.round(v)}%` },
-      data: [{ value: Math.round(acAtual * 100) }],
-    }],
+  function desenhar() {
+    const { chave, desc } = ordemVG;
+    const nPoucos = linhas.filter((l) => !l.amostra_suficiente).length;
+    $("#bt-poucos").textContent = mostrarPoucos ? "Ocultar terminais com poucos dados" : `+ ${nPoucos} terminais com poucos dados`;
+    const ord = linhas.filter((l) => mostrarPoucos || l.amostra_suficiente).sort((a, b) => {
+      if (a.amostra_suficiente !== b.amostra_suficiente) return a.amostra_suficiente ? -1 : 1;
+      const va = a[chave]; const vb = b[chave];
+      if (va == null) return 1; if (vb == null) return -1;
+      const r = typeof va === "string" ? va.localeCompare(vb) : va - vb;
+      return desc ? -r : r;
+    });
+    $("#tab-vg thead").innerHTML = `<tr>${COLUNAS_VG.map((c) => `<th class="ord ${c.num ? "num" : ""}" data-chave="${c.chave}">${c.rotulo}${c.chave === chave ? `<span class="seta-ord">${desc ? "↓" : "↑"}</span>` : ""}</th>`).join("")}</tr>`;
+    $("#tab-vg tbody").innerHTML = ord.map((t) => `
+      <tr class="link ${t.amostra_suficiente ? "" : "fraco"}" data-terminal="${t.terminal}">
+        <td class="forte">${t.terminal}</td><td>${seloTerminal({ ...t, amostra_suficiente: t.amostra_suficiente })}</td>
+        <td class="num"><div class="barrinha ${t.em_alerta ? "alerta" : ""}"><span class="forte">${pct(t.wape)}</span><i style="width:${t.amostra_suficiente && t.wape ? Math.round((t.wape / maxWape) * 80) : 0}px"></i></div></td>
+        <td class="num">${t.wape_recente == null ? '<span style="color:var(--texto-3)">—</span>' : pct(t.wape_recente)}</td>
+        <td class="num">${num(t.mae, 2)}</td>
+        <td class="num">${sinal(t.vies_pct)}</td>
+        <td class="num">${num(t.rmse, 2)}</td>
+        <td class="num">${num(t.n)}</td>
+      </tr>`).join("");
+  }
+  desenhar();
+  $("#bt-poucos").addEventListener("click", () => { mostrarPoucos = !mostrarPoucos; desenhar(); });
+  $("#tab-vg thead").addEventListener("click", (e) => {
+    const th = e.target.closest("th"); if (!th) return;
+    const chave = th.dataset.chave;
+    ordemVG = { chave, desc: ordemVG.chave === chave ? !ordemVG.desc : !["terminal", "situacao"].includes(chave) };
+    desenhar();
+  });
+  $("#tab-vg tbody").addEventListener("click", (e) => {
+    const tr = e.target.closest("tr[data-terminal]"); if (tr) location.hash = `#/terminal/${tr.dataset.terminal}`;
   });
 
   grafico($("#g-mensal"), {
-    tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, formatter: (ps) => { const p = mensal[ps[0].dataIndex]; return `<b>${mesAno(p.mes)}</b><br>Acerto ${pctAcerto(p.wape)}<br>${num(p.n)} previsões`; } },
-    grid: { left: 8, right: 8, top: 28, bottom: 8, containLabel: true },
-    xAxis: eixoCat(mensal.map((m) => mesAno(m.mes))),
-    yAxis: eixoVal({ min: 0, max: 1, splitNumber: 4 }),
+    tooltip: { trigger: "axis", formatter: (ps) => { const p = mensal[ps[0].dataIndex]; return `<b>${mesAno(p.mes)}</b><br>WAPE ${pct(p.wape)}<br>Viés ${sinal(p.vies_pct)}<br>${num(p.n)} previsões`; } },
+    xAxis: eixoCat(mensal.map((m) => mesAno(m.mes)), { boundaryGap: false }),
+    yAxis: eixoVal({ min: 0 }),
     series: [{
-      type: "bar", barWidth: "56%",
-      data: mensal.map((m) => ({ value: acerto(m.wape), itemStyle: { color: acerto(m.wape) < 0.65 ? COR.alerta : COR.serie, borderRadius: [5, 5, 0, 0] } })),
+      type: "line", data: mensal.map((m) => m.wape), smooth: 0.3, symbol: "circle", symbolSize: 8,
+      lineStyle: { color: COR.serie, width: 3 }, itemStyle: { color: COR.serie, borderColor: "#fff", borderWidth: 2 },
       label: { show: true, position: "top", color: COR.marinho, fontWeight: 700, fontSize: 12, formatter: (p) => pct(p.value, 0) },
+      areaStyle: { color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: "rgba(37,125,224,.25)" }, { offset: 1, color: "rgba(37,125,224,0)" }]) },
     }],
   });
+  graficoHorizonte($("#g-horizonte"), acc.por_horizonte);
 }
 
 function graficoHorizonte(el, linhas) {
