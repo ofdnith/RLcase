@@ -1,0 +1,13 @@
+# Os dados do case nunca entram na imagem: são montados como volume somente leitura.
+dados
+output
+.git
+.github
+.venv
+**/__pycache__
+.pytest_cache
+.ruff_cache
+notebooks
+*.docx
+.env
+*.pem

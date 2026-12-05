@@ -10,6 +10,19 @@ jobs:
     strategy:
       matrix:
         python: ["3.10", "3.12"]
+    # Postgres de serviço para testar a publicação e conferir que a API responde igual nos dois bancos.
+    services:
+      postgres:
+        image: public.ecr.aws/docker/library/postgres:16-alpine
+        env:
+          POSTGRES_USER: rlcase
+          POSTGRES_PASSWORD: rlcase
+          POSTGRES_DB: rlcase_teste
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U rlcase" --health-interval 3s --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgresql://rlcase:rlcase@localhost:5432/rlcase_teste
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -23,3 +36,28 @@ jobs:
       # e os testes com dados reais são pulados automaticamente.
       - name: Testes
         run: pytest -v
+
+  docker:
+    # Sobe a Opção B inteira (Postgres, pipeline, API) com o pacote sintético e confere a API.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Gerar dados sintéticos
+        run: |
+          pip install -r requirements.txt pytest
+          python -c "import sys; sys.path.insert(0, 'tests'); from pathlib import Path; from conftest import criar_dados_mini; criar_dados_mini(Path('ci-dados/dados'))"
+      - name: docker compose up
+        env:
+          DADOS_DIR: ./ci-dados
+        run: docker compose up --build --detach
+      - name: Conferir API
+        run: |
+          for i in $(seq 1 60); do curl --fail --silent http://localhost:8000/api/saude && break; sleep 5; done
+          curl --fail --silent http://localhost:8000/api/saude | tee /dev/stderr | grep -q '"backend":"postgres"'
+          curl --fail --silent "http://localhost:8000/api/base?versao=reconstruida" | grep -q '"total":3'
+      - name: Logs em caso de falha
+        if: failure()
+        run: docker compose logs

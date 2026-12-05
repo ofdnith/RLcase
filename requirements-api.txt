@@ -1,0 +1,5 @@
+# API (FastAPI) e publicação no Postgres. Versões que ainda suportam Python 3.10.
+-r requirements.txt
+fastapi==0.162.5
+uvicorn==0.54.0
+psycopg[binary]==3.3.9

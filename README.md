@@ -1,10 +1,10 @@
 # RLcase: produtividade portuária
 
 Case técnico **Dev Fullstack Dados**. Reconstrói uma base analítica a partir de 6 fontes heterogêneas,
-consolida a versão vigente das previsões e (próximas etapas) mede a acurácia, gera alertas e serve
-os resultados por API e app web.
+consolida a versão vigente das previsões, mede a acurácia, gera alertas e serve os resultados por
+uma API e um app web de acompanhamento.
 
-> Status: **etapas 1 a 3 de 6**: reconstrução, consolidação, carga incremental, acurácia, alerta e análise do erro. Este README será completado nas próximas etapas.
+> Status: **etapas 1 a 4 de 6**: reconstrução, consolidação, carga incremental, acurácia, alerta, análise do erro, API e app web. Faltam arquitetura de produção (Bloco 2) e riscos (Bloco 3).
 
 ## Pré-requisitos
 
@@ -29,6 +29,31 @@ python -m pipeline --do-zero
 pip install -r requirements-dev.txt
 pytest -v
 ```
+
+## App web e API (Opção A, ainda sem Docker)
+
+Depois de rodar o pipeline:
+
+```bash
+pip install -r requirements-api.txt
+uvicorn api.main:app
+```
+
+- **App:** http://localhost:8000 (Monitor de Produtividade: painel, terminal, comparar terminais, dados e qualidade)
+- **API:** http://localhost:8000/docs (documentação interativa; todos os endpoints em `/api/...`, só leitura)
+
+O app é uma página própria (HTML, CSS e JavaScript com [ECharts](https://echarts.apache.org/), sem etapa de build) servida pela própria API, e só conversa com a API, nunca com o banco.
+
+![Painel do app](docs/img/app_painel.png)
+
+## Opção B: tudo com Docker
+
+```bash
+cp .env.example .env          # ajuste a senha do Postgres
+docker compose up --build     # Postgres + pipeline (roda uma vez) + API com o app
+```
+
+O pipeline processa no DuckDB e publica as tabelas de consumo no Postgres numa única transação (`python -m pipeline.publicar`); a API passa a ler do Postgres quando `DATABASE_URL` existe. Os dados do case são montados só para leitura e nunca entram na imagem. O CI sobe esse compose com dados sintéticos e confere a API.
 
 ## Da raw à base final
 

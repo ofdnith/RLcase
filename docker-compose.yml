@@ -1,0 +1,56 @@
+# Opção B: tudo em containers.  docker compose up --build
+# Sobe o Postgres, roda o pipeline uma vez (DuckDB -> publica no Postgres) e então a API.
+#   App: http://localhost:8000     API: http://localhost:8000/docs
+# Os dados do case ficam fora da imagem, montados só para leitura a partir de ./dados (ou DADOS_DIR).
+
+x-banco: &banco
+  DATABASE_URL: postgresql://${POSTGRES_USER:-rlcase}:${POSTGRES_PASSWORD:-rlcase}@postgres:5432/${POSTGRES_DB:-rlcase}
+
+services:
+  postgres:
+    image: public.ecr.aws/docker/library/postgres:16-alpine  # espelho oficial no ECR Public, sem limite do Docker Hub
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-rlcase}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-rlcase}
+      POSTGRES_DB: ${POSTGRES_DB:-rlcase}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 3s
+      retries: 20
+    # Sem "ports": o banco só é acessível pela rede interna do compose.
+    restart: unless-stopped
+
+  pipeline:
+    build: .
+    command: ["sh", "-c", "python -m pipeline && python -m pipeline.publicar"]
+    environment:
+      <<: *banco
+      DATA_DIR: /case/dados
+    volumes:
+      - ${DADOS_DIR:-./dados}:/case:ro
+      - duckdb:/app/output
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    build: .
+    environment:
+      <<: *banco
+      CORS_ORIGENS: ${CORS_ORIGENS:-*}
+    ports:
+      - "${API_PORTA:-8000}:8000"
+    depends_on:
+      pipeline:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/saude')"]
+      interval: 10s
+    restart: unless-stopped
+
+volumes:
+  postgres:
+  duckdb:
