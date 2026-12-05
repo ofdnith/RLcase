@@ -86,6 +86,10 @@ def test_alertas_ativos_nos_dados_do_case(saida_real):
     assert cronicos == {"T09": "erro alto", "T01": "erro alto", "T19": "viés persistente"}
     geral = consultar(saida_real, "SELECT n, round(wape, 4) FROM metrics.acuracia_geral")[0]
     assert geral == (13749, 0.2255)
+    # Referência ingênua (média do realizado dos 28 dias antes da emissão) empata com o modelo.
+    modelo, media28 = consultar(saida_real, "SELECT round(wape_modelo, 3), round(wape_media28, 3) "
+                                            "FROM analysis.baseline_comparacao WHERE recorte = 'geral'")[0]
+    assert (modelo, media28) == (0.225, 0.222)
 
 
 def test_modelo_explicativo_roda(saida_real):

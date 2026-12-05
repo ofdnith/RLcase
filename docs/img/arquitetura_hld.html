@@ -1,0 +1,110 @@
+<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><style>
+@font-face{font-family:"Open Sans";font-weight:400;src:url("../../web/fonts/open-sans-latin-400-normal.woff2") format("woff2")}
+@font-face{font-family:"Open Sans";font-weight:600;src:url("../../web/fonts/open-sans-latin-600-normal.woff2") format("woff2")}
+@font-face{font-family:"Open Sans";font-weight:700;src:url("../../web/fonts/open-sans-latin-700-normal.woff2") format("woff2")}
+@font-face{font-family:"Open Sans";font-weight:800;src:url("../../web/fonts/open-sans-latin-800-normal.woff2") format("woff2")}
+:root{--marinho:#163762;--azul:#257de0;--claro:#56A4E0;--laranja:#f47230;--verde:#16875f;--roxo:#7c4dbd;--ambar:#b07800;--txt:#1b2430;--sec:#5b6676;--linha:#d9e0e7;--fundo:#f4f7fa}
+*{box-sizing:border-box}
+body{margin:0;width:1800px;padding:32px 36px;font:14px/1.4 "Open Sans",-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--txt);background:#fff}
+.topo{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:18px}
+h1{font-size:24px;margin:0 0 4px;color:var(--marinho)}
+.sub{color:var(--sec);margin:0}
+.aviso{border:2px solid var(--laranja);color:#9a3c10;background:#fff4ee;border-radius:8px;padding:8px 14px;font-weight:700;font-size:13px;max-width:520px}
+.fluxo{display:grid;grid-template-columns:230px 34px 260px 34px 330px 34px 330px 34px 1fr;align-items:stretch}
+.seta{display:flex;align-items:center;justify-content:center;color:var(--marinho);font-size:26px;font-weight:700}
+.col{background:var(--fundo);border:1px solid var(--linha);border-radius:10px;padding:12px}
+.col h2{margin:0 0 10px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--marinho)}
+.col h2 small{display:block;text-transform:none;letter-spacing:0;color:var(--sec);font-weight:400;font-size:12px;margin-top:2px}
+.c{background:#fff;border:1px solid var(--linha);border-left:5px solid var(--cor,var(--azul));border-radius:7px;padding:8px 10px;margin-bottom:8px}
+.c b{display:block;font-size:13.5px}
+.c span{display:block;color:var(--sec);font-size:12px;margin-top:1px}
+.camada{display:flex;flex-direction:column;gap:0}
+.camada .c{margin-bottom:0}
+.mini{text-align:center;color:var(--sec);font-size:16px;line-height:18px}
+.fonte{font-size:12.5px;padding:6px 10px}
+.base{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:18px}
+.faixa{border:1px solid var(--linha);border-top:4px solid var(--cor);border-radius:10px;padding:10px 12px;background:#fff}
+.faixa h3{margin:0 0 6px;font-size:13px;color:var(--marinho);text-transform:uppercase;letter-spacing:.06em}
+.faixa ul{margin:0;padding-left:16px;color:var(--txt);font-size:12.5px}
+.faixa li{margin:2px 0}
+.tag{display:inline-block;font-size:11px;font-weight:700;border-radius:999px;padding:1px 8px;margin-right:4px}
+.bloq{background:#fdeaea;color:#a12a2a}.avis{background:#fff3d6;color:#8a5d00}
+.rodape{margin-top:14px;color:var(--sec);font-size:12px}
+</style></head><body>
+<div class="topo">
+  <div><h1>Arquitetura de produção: visão geral (HLD)</h1>
+  <p class="sub">Como a solução do Bloco 1 rodaria em produção na AWS: fontes diárias em horários diferentes e reprocessamento de dias passados a qualquer momento.</p></div>
+  <div class="aviso">Arquitetura IDEAL de produção. Não é o que foi construído no case: lá, o mesmo SQL roda em DuckDB local e o serving em Docker Compose.</div>
+</div>
+
+<div class="fluxo">
+  <div class="col"><h2>Fontes<small>6 entregas diárias, horários diferentes</small></h2>
+    <div class="c fonte" style="--cor:#257de0"><b>Previsão</b><span>CSV · 2 execuções/dia</span></div>
+    <div class="c fonte" style="--cor:#f47230"><b>Realizado</b><span>JSON Lines · UTC</span></div>
+    <div class="c fonte" style="--cor:#00b894"><b>Fila do porto</b><span>CSV longo</span></div>
+    <div class="c fonte" style="--cor:#d28e05"><b>Indicadores</b><span>CSV particionado</span></div>
+    <div class="c fonte" style="--cor:#e24d8b"><b>Chuva</b><span>Parquet</span></div>
+    <div class="c fonte" style="--cor:#6a4ce2"><b>Controle</b><span>execuções e terminais</span></div>
+    <div class="c fonte" style="--cor:#9aa0a6"><b>Reprocessamentos</b><span>qualquer dia, qualquer fonte</span></div>
+  </div>
+  <div class="seta">→</div>
+  <div class="col"><h2>Ingestão<small>orientada a eventos</small></h2>
+    <div class="c" style="--cor:var(--marinho)"><b>S3 landing</b><span>cada fonte grava seu arquivo (PUT, SFTP via Transfer Family ou Lambda que busca na origem)</span></div>
+    <div class="mini">↓</div>
+    <div class="c" style="--cor:var(--marinho)"><b>EventBridge</b><span>evento "arquivo chegou" por fonte</span></div>
+    <div class="mini">↓</div>
+    <div class="c" style="--cor:var(--marinho)"><b>SQS FIFO + DLQ</b><span>uma execução por vez, na ordem de chegada; falha vai para a fila de erro</span></div>
+    <div class="mini">↓</div>
+    <div class="c" style="--cor:var(--marinho)"><b>Registro de cargas</b><span>hash SHA-256 do arquivo (DynamoDB): o mesmo arquivo nunca entra duas vezes</span></div>
+  </div>
+  <div class="seta">→</div>
+  <div class="col"><h2>Processamento e orquestração<small>serverless, o mesmo SQL do case</small></h2>
+    <div class="c" style="--cor:var(--azul)"><b>Step Functions</b><span>a máquina de estados do pipeline: raw → staging → checagens → core → métricas → alertas → publicação</span></div>
+    <div class="c" style="--cor:var(--azul)"><b>Athena (SQL) sobre Iceberg</b><span>tabelas transacionais com MERGE: só as chaves tocadas pelo lote são recalculadas</span></div>
+    <div class="c" style="--cor:var(--azul)"><b>Lambda</b><span>passos pequenos: hash, publicação, notificação</span></div>
+    <div class="c" style="--cor:var(--azul)"><b>Glue Data Catalog + Lake Formation</b><span>esquema das tabelas e permissão por tabela e coluna</span></div>
+    <div class="c" style="--cor:var(--azul)"><b>EventBridge Scheduler</b><span>rodada diária de fechamento e reavaliação dos alertas</span></div>
+  </div>
+  <div class="seta">→</div>
+  <div class="col"><h2>Data lake em camadas<small>S3 + Apache Iceberg</small></h2>
+    <div class="camada">
+      <div class="c" style="--cor:#9aa0a6"><b>raw</b><span>arquivo como chegou, imutável, particionado por fonte e data de carga</span></div>
+      <div class="mini">↓</div>
+      <div class="c" style="--cor:var(--claro)"><b>staging</b><span>tipado, fuso padronizado, sem duplicatas; por chave, vale a carga mais recente</span></div>
+      <div class="mini">↓</div>
+      <div class="c" style="--cor:var(--azul)"><b>core</b><span>base reconstruída (todas as versões) e base consolidada (versão vigente pelo ingestion_ts)</span></div>
+      <div class="mini">↓</div>
+      <div class="c" style="--cor:var(--marinho)"><b>metrics · alerts · quality · analysis</b><span>acurácia, alertas de degradação e erro crônico, checagens e análise do erro</span></div>
+    </div>
+  </div>
+  <div class="seta">→</div>
+  <div class="col"><h2>Serving<small>API, interface e alerta</small></h2>
+    <div class="c" style="--cor:var(--verde)"><b>RDS PostgreSQL (privado)</b><span>só as tabelas de consumo, publicadas numa transação; leitura rápida para a API</span></div>
+    <div class="c" style="--cor:var(--verde)"><b>API FastAPI no ECS Fargate</b><span>só leitura, atrás de um ALB interno</span></div>
+    <div class="c" style="--cor:var(--verde)"><b>App web em S3 + CloudFront</b><span>login (IAM Identity Center/Cognito), WAF, cache curto</span></div>
+    <div class="c" style="--cor:var(--laranja)"><b>Alertas: SNS</b><span>e-mail ou Teams quando um alerta nasce ou é confirmado, uma vez por episódio</span></div>
+    <div class="c" style="--cor:var(--roxo)"><b>Athena / QuickSight</b><span>consulta direta ao lake para analistas</span></div>
+  </div>
+</div>
+
+<div class="base">
+  <div class="faixa" style="--cor:#a12a2a"><h3>Qualidade de dados</h3><ul>
+    <li><span class="tag bloq">bloqueia</span>chave duplicada, conflito na mesma carga, horizonte fora de 0 a 7, base com nº de linhas diferente da previsão</li>
+    <li><span class="tag avis">avisa</span>previsão nula, realizado negativo ou zerado, realizado sem execução, linhas de contexto sem previsão</li>
+    <li>Falhou um bloqueio: nada é publicado e a versão anterior continua no ar</li></ul></div>
+  <div class="faixa" style="--cor:var(--azul)"><h3>Idempotência e reprocessamento</h3><ul>
+    <li>raw só acrescenta; arquivo repetido (mesmo hash) é ignorado</li>
+    <li>staging fica com a carga mais recente de cada chave</li>
+    <li>core por MERGE nas chaves afetadas; versão vigente pelo ingestion_ts, então a ordem de chegada não importa</li>
+    <li>dia reprocessado: recalcula métricas e alertas só da janela afetada</li></ul></div>
+  <div class="faixa" style="--cor:var(--marinho)"><h3>Segurança</h3><ul>
+    <li>VPC com sub-redes privadas e endpoints para S3 e Athena; banco sem acesso público</li>
+    <li>um papel IAM por componente, com o mínimo de permissão</li>
+    <li>KMS em S3 e RDS, segredos no Secrets Manager, trilha no CloudTrail</li></ul></div>
+  <div class="faixa" style="--cor:var(--verde)"><h3>Entrega (CI/CD) e operação</h3><ul>
+    <li>GitHub Actions com OIDC (sem chave fixa): lint, testes com dados sintéticos, plano do Terraform</li>
+    <li>imagem no ECR, deploy em dev, teste do pipeline, aprovação e prod</li>
+    <li>CloudWatch: logs, métricas do pipeline e alarme de falha ou atraso</li></ul></div>
+</div>
+<p class="rodape">Detalhe de cada bloco (passos da máquina de estados, tabelas, regras de qualidade, segurança e esteira) no LLD: docs/img/arquitetura_lld.png e docs/arquitetura.md.</p>
+</body></html>
