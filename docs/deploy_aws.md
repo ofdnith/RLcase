@@ -1,106 +1,125 @@
 # Deploy na AWS (bônus)
 
-Coloca o case no ar numa única EC2, com HTTPS e senha. É o deploy **enxuto** do que construímos, e não a
-arquitetura ideal de produção do [Bloco 2](arquitetura.md). Ele roda o mesmo `docker-compose.yml` da Opção B e
-acrescenta o Caddy na frente.
+Coloca o case no ar numa única EC2, com HTTPS e senha, e o atualiza a cada merge na `main`. É o deploy **enxuto**
+do que construímos, e não a arquitetura ideal de produção do [Bloco 2](arquitetura.md). Ele usa as mesmas
+práticas do Bloco 2: GitHub Actions com OIDC, Terraform com estado no S3 e nenhuma chave guardada.
 
 ```
-Internet ──443──> EC2 (Ubuntu 24.04, t3.micro, us-east-2)
-                   └─ docker compose
-                       ├─ caddy     HTTPS automático (Let's Encrypt) + usuário e senha
-                       ├─ api       FastAPI + app web, só em 127.0.0.1
-                       ├─ pipeline  roda uma vez: DuckDB -> Postgres
-                       └─ postgres  sem porta exposta
+push na main ──> GitHub Actions (.github/workflows/deploy.yml)
+                  ├─ OIDC ──> papel rlcase-github-deploy (sem access key)
+                  ├─ Terraform ──> EC2 t3.micro + Elastic IP + security group (80/443) + papel da máquina
+                  ├─ código empacotado ──> s3://rlcase-deploy-<conta>/codigo/
+                  └─ SSM Run Command ──> EC2 (sem SSH, sem porta 22)
+                                          ├─ baixa o código e sincroniza s3://.../dados/
+                                          └─ docker compose: caddy (HTTPS + senha) -> api -> postgres
+                                                             pipeline roda a cada deploy (idempotente)
 ```
 
 ## Custo
 
-O custo fica em torno de **US$ 13 por mês**, descontado do crédito da conta:
+O custo fica em torno de **US$ 13 por mês**, descontado do crédito da conta.
 
 | Item | Preço | Por mês |
 |---|---|---|
-| EC2 t3.micro | US$ 0,0104/h | ~US$ 7,60 |
+| EC2 t3.micro, com crédito de CPU `standard` (nunca cobra extra) | US$ 0,0104/h | ~US$ 7,60 |
 | Disco gp3 de 20 GB | US$ 0,08/GB | ~US$ 1,60 |
 | IPv4 público (Elastic IP) | US$ 0,005/h | ~US$ 3,65 |
 
-- DuckDNS e Let's Encrypt são gratuitos.
-- Um alerta no AWS Budgets avisa se o gasto passar de US$ 10.
-- Ao terminar, **encerre** (terminate) a instância e **libere** o Elastic IP. Um Elastic IP parado também é cobrado.
+- **Centavos:** S3 (alguns MB), SSM Run Command, CloudFormation e o domínio (sslip.io ou DuckDNS) somados não chegam a US$ 0,10.
+- **Alerta de custo:** a preparação cria um alerta no AWS Budgets em US$ 10.
 
-## Como os dados chegam lá
+## Preparação única (uns 10 minutos)
 
-Os dados do case **não estão no repositório**. O `deploy/aws/enviar.sh` roda no seu computador e faz três coisas:
+Tudo acontece na região **US East (Ohio) us-east-2**. Escolha-a no canto superior direito do console.
 
-1. Empacota `dados/dados`.
-2. Copia o pacote para a EC2 por SSH (scp), junto com o código.
-3. Na própria EC2, roda `instalar.sh` (Docker e swap) e `subir.sh` (o compose).
+### 1. Base na AWS: uma stack de CloudFormation
 
-Os dados vão do seu computador direto para a máquina, sem passar pelo GitHub. Na EC2 eles ficam montados só para
-leitura no container do pipeline.
+O arquivo [`deploy/aws/bootstrap.yml`](../deploy/aws/bootstrap.yml) cria, de uma vez:
 
-## Passo a passo no console (uma vez)
+- o vínculo de confiança com o GitHub (provedor OIDC);
+- o papel `rlcase-github-deploy`, que só a branch `main` deste repositório pode assumir;
+- o bucket do estado do Terraform;
+- o bucket de deploy (código e dados);
+- o alerta de custo.
 
-1. **Alerta de custo.** Billing and Cost Management > Budgets > Create budget > template *Monthly cost budget*.
-   Valor de US$ 10 e o seu e-mail.
-2. **Região.** No canto superior direito do console, escolha **US East (Ohio) us-east-2**.
-3. **Instância.** EC2 > Launch instance:
-   - **Nome:** `case-produtividade`.
-   - **Imagem (AMI):** Ubuntu Server 24.04 LTS (x86).
-   - **Tipo:** t3.micro (marcado como elegível ao nível gratuito).
-   - **Key pair:** *Create new key pair*, RSA, formato `.pem`. Guarde o arquivo e **não** coloque no repositório.
-   - **Network settings > Edit**, com *Create security group* e três regras:
-     - SSH (22), origem **My IP**;
-     - HTTP (80), origem Anywhere (o Let's Encrypt usa essa porta para emitir o certificado);
-     - HTTPS (443), origem Anywhere.
-   - **Storage:** 20 GB gp3.
-   - Clique em *Launch instance*.
-4. **IP fixo.** EC2 > Elastic IPs > Allocate. Depois, em *Actions > Associate*, escolha a instância.
-   Anote o IP.
-5. **Domínio grátis.** Em <https://www.duckdns.org>, entre com Google ou GitHub e crie um subdomínio
-   (ex.: `meucase`). No campo *current ip*, coloque o Elastic IP e clique em *update ip*.
-   Como o IP é fixo, isso só precisa ser feito uma vez.
-6. **Instância antiga.** Se ainda existir a EC2 de teste com nginx, encerre-a (*Instance state > Terminate*) para
-   não gastar crédito.
+1. Abra o console da AWS e procure **CloudFormation**. Clique em **Create stack > With new resources (standard)**.
+2. Marque **Choose an existing template** e **Upload a template file**, escolha o `bootstrap.yml` e clique em **Next**.
+3. Em **Stack name**, digite `case-deploy`. Em **EmailAlerta**, coloque o seu e-mail e clique em **Next**.
+4. Na página seguinte, não mude nada e clique em **Next**.
+5. No fim, marque a caixa *I acknowledge that AWS CloudFormation might create IAM resources with custom names* e
+   clique em **Submit**.
+6. Espere o status ficar **CREATE_COMPLETE** (1 ou 2 minutos). Na aba **Outputs**, anote o valor de `PapelDeployArn`.
 
-## Subir o case (no Terminal do seu computador)
+### 2. Dados do case: envio para o bucket privado
 
-Na pasta do case, que tem `dados/dados`, `rlcase.tar.gz` (o código) e `enviar.sh`, rode:
+1. Ainda em **Outputs**, clique no link `LinkDoBucket`.
+2. Clique em **Upload > Add folder** e escolha a pasta `dados` **de dentro** da pasta `dados` do case (a que tem os
+   arquivos de previsão, realizado etc.).
+3. Clique em **Upload**. No bucket deve aparecer a pasta `dados/`.
 
-```bash
-bash enviar.sh <ELASTIC-IP> ~/Downloads/<sua-chave>.pem
-```
+Os dados vão direto do seu computador para um bucket privado e criptografado, sem passar pelo GitHub. A EC2 só tem
+permissão de leitura nesse bucket.
 
-Na primeira vez, o script pergunta três coisas:
+### 3. GitHub: uma variável e um secret
 
-- o domínio (ex.: `meucase.duckdns.org`);
-- o usuário do app;
-- a senha do app.
+No repositório, abra **Settings > Secrets and variables > Actions**:
 
-Ele grava o `.env` só na EC2, com uma senha aleatória para o Postgres. O primeiro build leva de 5 a 10 minutos. No
-fim, abra `https://<seu-dominio>` e entre com o usuário e a senha.
+- Na aba **Variables**, clique em **New repository variable** e crie `AWS_ROLE_ARN` com o valor de `PapelDeployArn`.
+- Na aba **Secrets**, clique em **New repository secret** e crie `APP_SENHA` com a senha que o avaliador vai usar
+  para entrar no app. Só o hash bcrypt dessa senha vai para a máquina.
 
-Para gerar `rlcase.tar.gz` a partir de um clone do repositório, rode `git archive -o rlcase.tar.gz HEAD`.
+Há três ajustes opcionais:
+
+- a variável `APP_USUARIO` define o usuário do app (o padrão é `avaliador`);
+- a variável `DUCKDNS_SUBDOMINIO` mais o secret `DUCKDNS_TOKEN` trocam o domínio por `<nome>.duckdns.org`.
+
+Sem DuckDNS, o domínio é `<ip-com-traços>.sslip.io`, que funciona sem cadastro.
+
+### 4. Primeiro deploy
+
+Abra **Actions > deploy > Run workflow**. A primeira execução leva de 10 a 15 minutos: ela cria a máquina, instala o
+Docker e constrói as imagens. No fim, o resumo da execução mostra o endereço do app. Dali em diante, cada merge na
+`main` atualiza o app sozinho, em cerca de 5 minutos.
 
 ## Operação
 
-Os comandos abaixo rodam na EC2. Para entrar nela: `ssh -i <chave.pem> ubuntu@<ELASTIC-IP>`.
-
-| Para | Comando (na pasta `~/RLcase`) |
-|---|---|
-| Ver se está tudo de pé | `sudo docker compose -f docker-compose.yml -f deploy/aws/docker-compose.aws.yml ps -a` |
-| Ver logs | o mesmo, trocando `ps -a` por `logs -f caddy api pipeline` |
-| Atualizar código ou dados | rodar `enviar.sh` de novo; o `.env` e o banco são mantidos e o pipeline é idempotente |
-| Trocar usuário ou senha do app | apagar as linhas `APP_USUARIO` e `APP_SENHA_HASH` do `.env` e rodar `bash deploy/aws/subir.sh` |
-| Desligar tudo | `... down` na EC2 e, no console, terminar a instância e liberar o Elastic IP |
+- **Logs e situação:** em cada execução do workflow, o passo *Atualizar a aplicação na EC2* mostra a saída do
+  `docker compose ps`.
+- **Entrar na máquina, se precisar:** EC2 > a instância `rlcase-app` > **Connect > Session Manager**. Abre um
+  terminal no navegador, sem chave e sem porta 22.
+- **Atualizar os dados:** envie a pasta de novo para o bucket e rode o workflow **deploy** manualmente. O pipeline é
+  idempotente.
+- **Trocar a senha:** altere o secret `APP_SENHA` e rode o workflow **deploy**.
+- **Desligar o app:** rode **Actions > destruir-aws > Run workflow**, digitando `destruir`. Isso apaga a EC2, o
+  Elastic IP, o security group e o papel da máquina.
+- **Apagar tudo:** depois do `destruir-aws`, esvazie os dois buckets `rlcase-*` no S3 e apague a stack `case-deploy`
+  no CloudFormation.
 
 ## Segurança, em resumo
 
-- **SSH:** só a partir do seu IP, com chave e sem senha.
-- **Portas abertas:** só 80 e 443. A porta 80 apenas redireciona para HTTPS.
-- **Serviços internos:** a API escuta só em 127.0.0.1 e o Postgres não expõe porta.
-- **Acesso ao app:** protegido por usuário e senha (bcrypt no Caddy). Só `/api/saude` fica aberto, para checagem.
-- **Segredos:** ficam no `.env` da EC2, com permissão 600. Nenhum segredo vai para o Git.
-- **Máquina:** atualizações de segurança automáticas (unattended-upgrades) e logs do Docker com limite de tamanho.
+| Ponto | Como ficou |
+|---|---|
+| Credenciais da AWS no GitHub | Nenhuma. O OIDC gera credenciais temporárias, e só a `main` deste repositório assume o papel |
+| Permissões do papel de deploy | EC2 só em us-east-2. IAM só no papel `rlcase-ec2`. SSM só para rodar comandos. S3 só nos dois buckets do case |
+| Acesso à máquina | Sem SSH e sem porta 22. Administração pelo SSM (auditável no CloudTrail) |
+| Portas abertas | Só 80 (redireciona para HTTPS) e 443. A API escuta só em 127.0.0.1 e o Postgres não expõe porta |
+| Acesso ao app | Usuário e senha (bcrypt no Caddy). Só `/api/saude` fica aberto, para checagem |
+| Dados | Bucket privado, criptografado, com bloqueio de acesso público. Nunca no repositório |
+| Segredos na máquina | `.env` com permissão 600, gerado a cada deploy. A senha do Postgres é aleatória e mantida entre deploys |
+| Máquina | IMDSv2 obrigatório, disco criptografado, atualizações de segurança automáticas, logs do Docker com limite |
 
-O CI testa essa mesma pilha a cada push, com `localhost` como domínio: confere o HTTPS, a senha e o
-redirecionamento da porta 80.
+O CI valida tudo isso sem tocar na conta:
+
+- `terraform validate` e `cfn-lint` sobre a infraestrutura;
+- `shellcheck` nos scripts;
+- a pilha da AWS sobe com `localhost` como domínio e o CI confere o HTTPS, a senha e o redirecionamento da porta 80.
+
+## O que ficaria diferente em produção
+
+A versão de produção é a do [Bloco 2](arquitetura.md). A diferença principal é que lá a aplicação roda em ECS
+Fargate atrás de um ALB, e não numa EC2 única. Também haveria:
+
+- imagens no ECR, construídas no CI, em vez de construídas na máquina;
+- RDS no lugar do Postgres em container;
+- Cognito no lugar da senha simples;
+- permissões de IAM mais finas que `ec2:*` restrito à região.

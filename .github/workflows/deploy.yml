@@ -1,0 +1,152 @@
+# Deploy contínuo na AWS: a cada push na main (ou manualmente), Terraform garante a EC2
+# e o SSM atualiza a aplicação nela. Autenticação por OIDC: nenhuma chave da AWS no GitHub.
+# Só roda depois da preparação única de docs/deploy_aws.md (variável AWS_ROLE_ARN definida).
+name: deploy
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
+      - "notebooks/**"
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: deploy-aws
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: us-east-2
+
+jobs:
+  deploy:
+    if: vars.AWS_ROLE_ARN != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.10.5
+          terraform_wrapper: false
+
+      - name: Buckets da conta
+        run: |
+          CONTA=$(aws sts get-caller-identity --query Account --output text)
+          echo "BUCKET_ESTADO=rlcase-tfstate-$CONTA" >> "$GITHUB_ENV"
+          echo "BUCKET_DEPLOY=rlcase-deploy-$CONTA" >> "$GITHUB_ENV"
+
+      - name: Conferir se os dados já estão no S3
+        run: |
+          N=$(aws s3 ls "s3://$BUCKET_DEPLOY/dados/" --recursive | wc -l)
+          if [ "$N" -eq 0 ]; then
+            echo "::error::Faltam os dados: envie a pasta dados para a raiz de s3://$BUCKET_DEPLOY (docs/deploy_aws.md)"
+            exit 1
+          fi
+          echo "$N arquivos de dados no bucket"
+
+      - name: Conferir a senha do app
+        env:
+          APP_SENHA: ${{ secrets.APP_SENHA }}
+        run: |
+          if [ -z "$APP_SENHA" ]; then
+            echo "::error::Crie o secret APP_SENHA (Settings > Secrets and variables > Actions)"
+            exit 1
+          fi
+          # Só o hash bcrypt vai para a máquina; a senha em texto fica no GitHub.
+          HASH=$(docker run --rm public.ecr.aws/docker/library/caddy:2-alpine caddy hash-password --plaintext "$APP_SENHA")
+          echo "::add-mask::$HASH"
+          echo "APP_SENHA_HASH=$HASH" >> "$GITHUB_ENV"
+
+      - name: Terraform (EC2, security group, IP fixo, papel da máquina)
+        working-directory: deploy/aws/terraform
+        run: |
+          terraform init -input=false \
+            -backend-config="bucket=$BUCKET_ESTADO" \
+            -backend-config="key=case/terraform.tfstate" \
+            -backend-config="region=$AWS_REGION" \
+            -backend-config="encrypt=true" \
+            -backend-config="use_lockfile=true"
+          terraform apply -input=false -auto-approve -var "bucket_deploy=$BUCKET_DEPLOY"
+          echo "INSTANCIA=$(terraform output -raw instance_id)" >> "$GITHUB_ENV"
+          echo "IP=$(terraform output -raw ip_publico)" >> "$GITHUB_ENV"
+
+      - name: Domínio (DuckDNS se configurado, senão sslip.io)
+        env:
+          DUCKDNS_TOKEN: ${{ secrets.DUCKDNS_TOKEN }}
+          DUCKDNS_SUBDOMINIO: ${{ vars.DUCKDNS_SUBDOMINIO }}
+        run: |
+          if [ -n "$DUCKDNS_TOKEN" ] && [ -n "$DUCKDNS_SUBDOMINIO" ]; then
+            curl -fsS "https://www.duckdns.org/update?domains=$DUCKDNS_SUBDOMINIO&token=$DUCKDNS_TOKEN&ip=$IP" | grep -q OK
+            echo "DOMINIO=$DUCKDNS_SUBDOMINIO.duckdns.org" >> "$GITHUB_ENV"
+          else
+            # sslip.io resolve 1-2-3-4.sslip.io para 1.2.3.4: domínio sem cadastro, aceito pelo Let's Encrypt.
+            echo "DOMINIO=${IP//./-}.sslip.io" >> "$GITHUB_ENV"
+          fi
+
+      - name: Empacotar o código no S3
+        run: |
+          git archive -o /tmp/codigo.tar.gz HEAD
+          aws s3 cp /tmp/codigo.tar.gz "s3://$BUCKET_DEPLOY/codigo/$GITHUB_SHA.tar.gz" --only-show-errors
+
+      - name: Esperar a máquina ficar disponível no SSM
+        run: |
+          for i in $(seq 1 60); do
+            S=$(aws ssm describe-instance-information --filters "Key=InstanceIds,Values=$INSTANCIA" \
+                --query 'InstanceInformationList[0].PingStatus' --output text)
+            if [ "$S" = "Online" ]; then echo "Online"; exit 0; fi
+            sleep 10
+          done
+          echo "::error::A instância $INSTANCIA não ficou disponível no SSM em 10 minutos"
+          exit 1
+
+      - name: Atualizar a aplicação na EC2 (SSM, sem SSH)
+        env:
+          APP_USUARIO: ${{ vars.APP_USUARIO || 'avaliador' }}
+        run: |
+          {
+            printf 'BUCKET=%q\nCODIGO=%q\nDOMINIO=%q\nAPP_USUARIO=%q\nAPP_SENHA_HASH=%q\n' \
+              "$BUCKET_DEPLOY" "codigo/$GITHUB_SHA.tar.gz" "$DOMINIO" "$APP_USUARIO" "$APP_SENHA_HASH"
+            cat deploy/aws/remoto.sh
+          } | base64 -w0 > /tmp/script.b64
+          jq -n --rawfile s /tmp/script.b64 \
+            '{commands: ["echo \($s) | base64 -d > /tmp/deploy-case.sh && bash /tmp/deploy-case.sh"], executionTimeout: ["2400"]}' \
+            > /tmp/params.json
+          CMD=$(aws ssm send-command --instance-ids "$INSTANCIA" --document-name AWS-RunShellScript \
+                --comment "deploy ${GITHUB_SHA::7}" --parameters file:///tmp/params.json \
+                --query Command.CommandId --output text)
+          echo "Comando SSM: $CMD"
+          ST=Pending
+          for i in $(seq 1 250); do
+            sleep 10
+            ST=$(aws ssm get-command-invocation --command-id "$CMD" --instance-id "$INSTANCIA" \
+                 --query Status --output text 2>/dev/null || echo Pending)
+            case "$ST" in Success|Failed|Cancelled|TimedOut) break ;; esac
+          done
+          aws ssm get-command-invocation --command-id "$CMD" --instance-id "$INSTANCIA" \
+            --query StandardOutputContent --output text
+          aws ssm get-command-invocation --command-id "$CMD" --instance-id "$INSTANCIA" \
+            --query StandardErrorContent --output text >&2 || true
+          echo "Situação: $ST"
+          [ "$ST" = "Success" ]
+
+      - name: Conferir o app no ar
+        run: |
+          for i in $(seq 1 30); do
+            curl -fsS "https://$DOMINIO/api/saude" && break
+            sleep 10
+          done
+          curl -fsS "https://$DOMINIO/api/saude" | grep -q '"backend":"postgres"'
+          echo "### App no ar: https://$DOMINIO" >> "$GITHUB_STEP_SUMMARY"
+          echo "Usuário: \`${{ vars.APP_USUARIO || 'avaliador' }}\` (senha no secret APP_SENHA)" >> "$GITHUB_STEP_SUMMARY"
