@@ -231,3 +231,60 @@ tr.fraco td { color: var(--texto-3); }
   .kpi-valor { font-size: 26px; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* ---------- visão executiva ---------- */
+.exec-topo {
+  position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 32px; align-items: center;
+  background: linear-gradient(135deg, #5aa9e4 0%, var(--azul-claro) 55%, #4a96d4 100%); color: var(--marinho);
+  padding: 34px 40px 40px; overflow: hidden;
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--chanfro)), calc(100% - var(--chanfro)) 100%, var(--chanfro) 100%, 0 calc(100% - var(--chanfro)));
+}
+.exec-topo::after { content: ""; position: absolute; right: -80px; top: -120px; width: 420px; height: 420px; border-radius: 50%; background: radial-gradient(circle, rgba(255,255,255,.25), rgba(255,255,255,0) 70%); pointer-events: none; }
+.exec-data { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .07em; opacity: .85; }
+.exec-manchete h1 { margin: 10px 0 0; font-size: 34px; line-height: 1.15; font-weight: 800; letter-spacing: -.015em; max-width: 720px; }
+.exec-manchete p { margin: 14px 0 0; font-size: 16.5px; line-height: 1.55; max-width: 720px; }
+.exec-medidor { position: relative; z-index: 1; text-align: center; }
+.medidor { width: 100%; height: 190px; }
+.medidor-rot { margin-top: -26px; font-size: 13px; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; }
+.medidor-rot span { font-weight: 600; text-transform: none; letter-spacing: 0; opacity: .85; }
+.card.destaque .kpi-valor { font-size: 40px; }
+.acoes { list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 12px; }
+.acao { display: flex; gap: 14px; padding: 16px 18px; border-radius: 12px; background: #f7f9fc; border: 1px solid var(--borda); }
+.acao-n { flex-shrink: 0; width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 14px; background: var(--marinho); color: #fff; }
+.acao.alto .acao-n { background: var(--alerta); }
+.acao.medio .acao-n { background: #f2a600; }
+.acao.ok .acao-n { background: var(--ok); }
+.acao b { font-size: 15.5px; }
+.acao p { margin: 4px 0 0; color: var(--texto-2); font-size: 14px; }
+.acao .chips { margin-top: 10px; }
+.ladrilhos { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 12px; margin-top: 16px; }
+.ladrilho {
+  display: flex; flex-direction: column; gap: 2px; padding: 14px 14px 12px; border-radius: 12px; text-decoration: none;
+  border: 1px solid var(--borda); background: var(--card); position: relative; overflow: hidden; transition: transform .15s, box-shadow .15s;
+}
+.ladrilho::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 4px; background: var(--ok); }
+.ladrilho.atencao { background: var(--alerta-fundo); border-color: #f9c9b1; }
+.ladrilho.atencao::before { background: var(--alerta); }
+.ladrilho.observar { background: #fff8e6; border-color: #f3dc9f; }
+.ladrilho.observar::before { background: #f2a600; }
+.ladrilho:hover { transform: translateY(-2px); box-shadow: var(--sombra-forte); }
+.lad-nome { font-weight: 800; font-size: 15px; }
+.lad-valor { font-size: 24px; font-weight: 800; line-height: 1.2; }
+.lad-rot { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--texto-2); }
+.ladrilho.atencao .lad-rot { color: var(--alerta-texto); }
+.ladrilho.observar .lad-rot { color: #93630a; }
+details.tecnico > summary {
+  cursor: pointer; list-style: none; display: flex; align-items: baseline; gap: 12px; padding: 14px 20px; border-radius: 12px;
+  background: var(--card); border: 1px dashed var(--painel); font-weight: 800; font-size: 14px; color: var(--texto-2);
+}
+details.tecnico > summary::-webkit-details-marker { display: none; }
+details.tecnico > summary::before { content: "▸"; transition: transform .15s; }
+details.tecnico[open] > summary::before { transform: rotate(90deg); }
+details.tecnico > summary span { font-weight: 600; font-size: 13px; color: var(--texto-3); }
+@media (max-width: 1080px) { .exec-topo { grid-template-columns: 1fr; } .exec-medidor { max-width: 300px; } }
+@media (max-width: 720px) { .exec-topo { padding: 24px 22px 32px; } .exec-manchete h1 { font-size: 26px; } }
+.card.flex { display: flex; flex-direction: column; }
+.card.flex .grafico { flex: 1; min-height: 300px; }
+.ladrilho.semleitura { background: #f7f9fb; }
+.ladrilho.semleitura::before { background: var(--painel); }
+.ladrilho.semleitura .lad-valor { color: var(--texto-2); }
