@@ -23,8 +23,19 @@ rm "$BASE/codigo.tar.gz"
 bash "$APP/deploy/aws/instalar.sh"
 
 echo "==> Dados: s3://$BUCKET/dados/ (montados só para leitura no pipeline)"
+mkdir -p "$BASE/dados-s3"
+aws s3 sync "s3://$BUCKET/dados/" "$BASE/dados-s3/" --delete --only-show-errors --exclude "*.DS_Store"
+# Aceita a pasta enviada com ou sem um nível a mais (dados/ ou dados/dados/): procura onde está previsao/.
+ORIGEM=$(find "$BASE/dados-s3" -maxdepth 3 -type d -name previsao -printf '%h\n' | head -1)
+if [ -z "$ORIGEM" ]; then
+  echo "ERRO: não achei a pasta previsao/ dentro de s3://$BUCKET/dados/. Conteúdo:" >&2
+  find "$BASE/dados-s3" -maxdepth 3 | head -30 >&2
+  exit 1
+fi
+rm -rf "$APP/dados/dados"
 mkdir -p "$APP/dados/dados"
-aws s3 sync "s3://$BUCKET/dados/" "$APP/dados/dados/" --delete --only-show-errors
+cp -a "$ORIGEM/." "$APP/dados/dados/"
+echo "Dados prontos ($(find "$APP/dados/dados" -type f | wc -l) arquivos, origem ${ORIGEM#"$BASE"/dados-s3})"
 
 umask 077
 [ -s "$BASE/postgres.senha" ] || openssl rand -hex 24 > "$BASE/postgres.senha"
@@ -43,7 +54,23 @@ ENV
 echo "==> Subindo (o pipeline roda de novo a cada deploy; é idempotente)"
 cd "$APP"
 COMPOSE=(docker compose -p rlcase --env-file "$BASE/.env" -f docker-compose.yml -f deploy/aws/docker-compose.aws.yml)
-"${COMPOSE[@]}" up -d --build --force-recreate --remove-orphans
+
+# Se algo falhar, mostra o que importa (a saída do SSM é curta, então o progresso do build fica de fora).
+diagnostico() {
+  echo "==> FALHOU. Situação dos serviços:" >&2
+  "${COMPOSE[@]}" ps -a >&2 || true
+  for s in pipeline api caddy postgres; do
+    echo "--- logs: $s" >&2
+    "${COMPOSE[@]}" logs --no-color --tail 40 "$s" >&2 || true
+  done
+  free -m >&2 || true
+  df -h / >&2 || true
+}
+trap diagnostico ERR
+
+"${COMPOSE[@]}" --progress quiet build
+"${COMPOSE[@]}" --progress quiet up -d --force-recreate --remove-orphans
+trap - ERR
 "${COMPOSE[@]}" ps -a
 docker image prune -f >/dev/null
 echo "==> Pronto: https://${DOMINIO}"

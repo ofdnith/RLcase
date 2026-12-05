@@ -62,7 +62,8 @@ jobs:
             echo "::error::Faltam os dados: envie a pasta dados para a raiz de s3://$BUCKET_DEPLOY (docs/deploy_aws.md)"
             exit 1
           fi
-          echo "$N arquivos de dados no bucket"
+          echo "$N arquivos de dados no bucket. Exemplos:"
+          aws s3 ls "s3://$BUCKET_DEPLOY/dados/" --recursive | awk '{print $4}' | head -5
 
       - name: Conferir a senha do app
         env:
@@ -145,7 +146,7 @@ jobs:
           aws ssm get-command-invocation --command-id "$CMD" --instance-id "$INSTANCIA" \
             --query StandardOutputContent --output text
           aws ssm get-command-invocation --command-id "$CMD" --instance-id "$INSTANCIA" \
-            --query StandardErrorContent --output text >&2 || true
+            --query StandardErrorContent --output text | tail -c 7000 >&2 || true
           echo "Situação: $ST"
           [ "$ST" = "Success" ]
 
