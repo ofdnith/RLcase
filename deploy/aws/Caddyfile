@@ -1,15 +1,22 @@
 # Caddy na EC2: pede e renova o certificado HTTPS sozinho e repassa tudo para a API.
-# DOMINIO, APP_USUARIO e APP_SENHA_HASH vêm do .env (gerado por deploy/aws/remoto.sh no deploy).
+# DOMINIO, APP_AUTH, APP_USUARIO e APP_SENHA_HASH vêm do .env (gerado por deploy/aws/remoto.sh no deploy).
+# APP_AUTH=sim pede usuário e senha; APP_AUTH=nao deixa o app aberto (sem o secret APP_SENHA no GitHub).
 
-{$DOMINIO} {
-	encode zstd gzip
-
-	# Senha simples: o app mostra resultados calculados sobre os dados do case,
-	# então só entra quem recebeu usuário e senha. A checagem de saúde fica aberta.
+(auth_sim) {
+	# A checagem de saúde fica aberta.
 	@protegido not path /api/saude
 	basic_auth @protegido {
 		{$APP_USUARIO} {$APP_SENHA_HASH}
 	}
+}
+
+(auth_nao) {
+}
+
+{$DOMINIO} {
+	encode zstd gzip
+
+	import auth_{$APP_AUTH}
 
 	reverse_proxy api:8000
 

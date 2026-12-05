@@ -66,7 +66,8 @@ No repositório, abra **Settings > Secrets and variables > Actions**:
 
 - Na aba **Variables**, clique em **New repository variable** e crie `AWS_ROLE_ARN` com o valor de `PapelDeployArn`.
 - Na aba **Secrets**, clique em **New repository secret** e crie `APP_SENHA` com a senha que o avaliador vai usar
-  para entrar no app. Só o hash bcrypt dessa senha vai para a máquina.
+  para entrar no app. Só o hash bcrypt dessa senha vai para a máquina. **Sem esse secret, o app (e a API) ficam
+  abertos**, sem senha.
 
 Há três ajustes opcionais:
 
@@ -90,6 +91,8 @@ Docker e constrói as imagens. No fim, o resumo da execução mostra o endereço
 - **Atualizar os dados:** envie a pasta de novo para o bucket e rode o workflow **deploy** manualmente. O pipeline é
   idempotente.
 - **Trocar a senha:** altere o secret `APP_SENHA` e rode o workflow **deploy**.
+- **Tirar a senha:** apague o secret `APP_SENHA` e rode o workflow **deploy**. O endereço fica aberto a qualquer um
+  que o tenha. O app só lê dados, mas o tráfego de terceiros entra na conta da AWS (transferência de saída).
 - **Desligar o app:** rode **Actions > destruir-aws > Run workflow**, digitando `destruir`. Isso apaga a EC2, o
   Elastic IP, o security group e o papel da máquina.
 - **Apagar tudo:** depois do `destruir-aws`, esvazie os dois buckets `rlcase-*` no S3 e apague a stack `case-deploy`
@@ -111,7 +114,7 @@ saem de `https://api.github.com/repos/<dono>/<nome>` (campos `owner.id` e `id`).
 | Permissões do papel de deploy | EC2 só em us-east-2. IAM só no papel `rlcase-ec2`. SSM só para rodar comandos. S3 só nos dois buckets do case |
 | Acesso à máquina | Sem SSH e sem porta 22. Administração pelo SSM (auditável no CloudTrail) |
 | Portas abertas | Só 80 (redireciona para HTTPS) e 443. A API escuta só em 127.0.0.1 e o Postgres não expõe porta |
-| Acesso ao app | Usuário e senha (bcrypt no Caddy). Só `/api/saude` fica aberto, para checagem |
+| Acesso ao app | Usuário e senha (bcrypt no Caddy) quando o secret `APP_SENHA` existe; sem ele, aberto. `/api/saude` fica sempre aberto |
 | Dados | Bucket privado, criptografado, com bloqueio de acesso público. Nunca no repositório |
 | Segredos na máquina | `.env` com permissão 600, gerado a cada deploy. A senha do Postgres é aleatória e mantida entre deploys |
 | Máquina | IMDSv2 obrigatório, disco criptografado, atualizações de segurança automáticas, logs do Docker com limite |
