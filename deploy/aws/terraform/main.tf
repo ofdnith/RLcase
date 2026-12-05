@@ -44,7 +44,7 @@ resource "aws_security_group" "app" {
   vpc_id      = data.aws_vpc.padrao.id
 
   ingress {
-    description      = "HTTP, usado pelo Let's Encrypt e redirecionado para HTTPS"
+    description      = "HTTP para o Lets Encrypt, redireciona para HTTPS"
     from_port        = 80
     to_port          = 80
     protocol         = "tcp"
