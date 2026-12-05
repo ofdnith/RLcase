@@ -1,0 +1,53 @@
+# Apaga a EC2, o IP fixo, o security group e o papel da máquina (o que o Terraform criou).
+# Os buckets e o papel do GitHub ficam: são do deploy/aws/bootstrap.yml (ver docs/deploy_aws.md).
+name: destruir-aws
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmar:
+        description: 'Digite "destruir" para apagar a infraestrutura do app'
+        required: true
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: deploy-aws
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: us-east-2
+
+jobs:
+  destruir:
+    if: inputs.confirmar == 'destruir'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.10.5
+          terraform_wrapper: false
+
+      - name: Terraform destroy
+        working-directory: deploy/aws/terraform
+        run: |
+          CONTA=$(aws sts get-caller-identity --query Account --output text)
+          terraform init -input=false \
+            -backend-config="bucket=rlcase-tfstate-$CONTA" \
+            -backend-config="key=case/terraform.tfstate" \
+            -backend-config="region=$AWS_REGION" \
+            -backend-config="encrypt=true" \
+            -backend-config="use_lockfile=true"
+          terraform destroy -input=false -auto-approve -var "bucket_deploy=rlcase-deploy-$CONTA"
+          aws s3 rm "s3://rlcase-deploy-$CONTA/codigo/" --recursive --only-show-errors
+          echo "### Infraestrutura do app apagada" >> "$GITHUB_STEP_SUMMARY"

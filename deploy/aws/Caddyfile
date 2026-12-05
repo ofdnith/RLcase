@@ -1,5 +1,5 @@
 # Caddy na EC2: pede e renova o certificado HTTPS sozinho e repassa tudo para a API.
-# DOMINIO, APP_USUARIO e APP_SENHA_HASH vêm do .env (gerado por deploy/aws/subir.sh).
+# DOMINIO, APP_USUARIO e APP_SENHA_HASH vêm do .env (gerado por deploy/aws/remoto.sh no deploy).
 
 {$DOMINIO} {
 	encode zstd gzip

@@ -1,0 +1,186 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Base do deploy automatico do case: papel OIDC para o GitHub Actions (sem chave de acesso),
+  bucket do estado do Terraform, bucket de deploy (codigo e dados) e alerta de custo.
+  Criar uma unica vez, na regiao us-east-2.
+
+Parameters:
+  RepositorioGitHub:
+    Type: String
+    Default: ofdnith/RLcase
+    Description: Repositorio (dono/nome) que pode fazer deploy. So a branch main assume o papel.
+  EmailAlerta:
+    Type: String
+    AllowedPattern: ".+@.+\\..+"
+    Description: E-mail que recebe o alerta de custo.
+  LimiteMensalUSD:
+    Type: Number
+    Default: 10
+    Description: Valor do alerta de custo mensal, em dolares.
+
+Resources:
+  ProvedorGitHub:
+    Type: AWS::IAM::OIDCProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList:
+        - sts.amazonaws.com
+
+  BucketEstado:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub rlcase-tfstate-${AWS::AccountId}
+      VersioningConfiguration:
+        Status: Enabled
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  BucketDeploy:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub rlcase-deploy-${AWS::AccountId}
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      LifecycleConfiguration:
+        Rules:
+          - Id: apagar-pacotes-antigos
+            Status: Enabled
+            Prefix: codigo/
+            ExpirationInDays: 30
+
+  PapelDeploy:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: rlcase-github-deploy
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Ref ProvedorGitHub
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub repo:${RepositorioGitHub}:ref:refs/heads/main
+      Policies:
+        - PolicyName: deploy-do-case
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: Ec2SoNestaRegiao
+                Effect: Allow
+                Action: ec2:*
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: !Ref AWS::Region
+              - Sid: SoOPapelDaMaquina
+                Effect: Allow
+                Action:
+                  - iam:CreateRole
+                  - iam:DeleteRole
+                  - iam:GetRole
+                  - iam:TagRole
+                  - iam:UntagRole
+                  - iam:UpdateAssumeRolePolicy
+                  - iam:ListRolePolicies
+                  - iam:ListAttachedRolePolicies
+                  - iam:PutRolePolicy
+                  - iam:GetRolePolicy
+                  - iam:DeleteRolePolicy
+                  - iam:AttachRolePolicy
+                  - iam:DetachRolePolicy
+                  - iam:ListInstanceProfilesForRole
+                  - iam:PassRole
+                  - iam:CreateInstanceProfile
+                  - iam:DeleteInstanceProfile
+                  - iam:GetInstanceProfile
+                  - iam:TagInstanceProfile
+                  - iam:AddRoleToInstanceProfile
+                  - iam:RemoveRoleFromInstanceProfile
+                Resource:
+                  - !Sub arn:aws:iam::${AWS::AccountId}:role/rlcase-ec2
+                  - !Sub arn:aws:iam::${AWS::AccountId}:instance-profile/rlcase-ec2
+              - Sid: ComandosNaMaquina
+                Effect: Allow
+                Action: ssm:SendCommand
+                Resource:
+                  - !Sub arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:instance/*
+                  - !Sub arn:aws:ssm:${AWS::Region}::document/AWS-RunShellScript
+              - Sid: AcompanharComandos
+                Effect: Allow
+                Action:
+                  - ssm:GetCommandInvocation
+                  - ssm:ListCommandInvocations
+                  - ssm:DescribeInstanceInformation
+                Resource: "*"
+              - Sid: Buckets
+                Effect: Allow
+                Action: s3:ListBucket
+                Resource:
+                  - !GetAtt BucketEstado.Arn
+                  - !GetAtt BucketDeploy.Arn
+              - Sid: ObjetosDosBuckets
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:DeleteObject
+                Resource:
+                  - !Sub ${BucketEstado.Arn}/*
+                  - !Sub ${BucketDeploy.Arn}/*
+
+  AlertaDeCusto:
+    Type: AWS::Budgets::Budget
+    Properties:
+      Budget:
+        BudgetName: case-produtividade-mensal
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit:
+          Amount: !Ref LimiteMensalUSD
+          Unit: USD
+      NotificationsWithSubscribers:
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 80
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: !Ref EmailAlerta
+        - Notification:
+            NotificationType: FORECASTED
+            ComparisonOperator: GREATER_THAN
+            Threshold: 100
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: !Ref EmailAlerta
+
+Outputs:
+  PapelDeployArn:
+    Description: Copie para a variavel AWS_ROLE_ARN do GitHub
+    Value: !GetAtt PapelDeploy.Arn
+  BucketDeploy:
+    Description: Envie a pasta dados (a de dentro) para a raiz deste bucket
+    Value: !Ref BucketDeploy
+  LinkDoBucket:
+    Description: Abre o bucket no console para enviar os dados
+    Value: !Sub https://s3.console.aws.amazon.com/s3/buckets/${BucketDeploy}?region=${AWS::Region}

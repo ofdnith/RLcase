@@ -79,3 +79,24 @@ jobs:
           APP_USUARIO: x
           APP_SENHA_HASH: x
         run: docker compose -f docker-compose.yml -f deploy/aws/docker-compose.aws.yml logs
+
+  infra:
+    # Valida o deploy da AWS sem tocar na conta: Terraform, CloudFormation e scripts.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.10.5
+      - name: Terraform fmt e validate
+        working-directory: deploy/aws/terraform
+        run: |
+          terraform fmt -check -diff
+          terraform init -backend=false -input=false
+          terraform validate
+      - name: CloudFormation (cfn-lint)
+        run: |
+          pip install cfn-lint
+          cfn-lint --regions us-east-2 -- deploy/aws/bootstrap.yml
+      - name: Scripts (shellcheck)
+        run: shellcheck -S warning deploy/aws/instalar.sh deploy/aws/remoto.sh

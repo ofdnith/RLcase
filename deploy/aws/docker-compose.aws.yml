@@ -1,4 +1,4 @@
-# Complemento do docker-compose.yml para a EC2 (deploy/aws/subir.sh usa os dois juntos):
+# Complemento do docker-compose.yml para a EC2 (deploy/aws/remoto.sh usa os dois juntos):
 #   docker compose -f docker-compose.yml -f deploy/aws/docker-compose.aws.yml up -d --build
 # Acrescenta o Caddy na frente da API: HTTPS automático (Let's Encrypt) e senha de acesso.
 # A API fica presa em 127.0.0.1 (API_BIND no .env), então de fora só se entra pelo Caddy.
