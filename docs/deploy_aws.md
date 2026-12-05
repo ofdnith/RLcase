@@ -95,6 +95,14 @@ Docker e constrói as imagens. No fim, o resumo da execução mostra o endereço
 - **Apagar tudo:** depois do `destruir-aws`, esvazie os dois buckets `rlcase-*` no S3 e apague a stack `case-deploy`
   no CloudFormation.
 
+## Problemas comuns
+
+**`Not authorized to perform sts:AssumeRoleWithWebIdentity`.** O papel não reconheceu o token do GitHub.
+Repositórios criados a partir de 15/07/2026 usam o claim `sub` com IDs numéricos
+(`repo:dono@id/nome@id:ref:refs/heads/main`). O `bootstrap.yml` aceita os dois formatos; os IDs padrão são os deste
+repositório. Num fork ou num repositório recriado, troque `IdDonoGitHub` e `IdRepositorioGitHub` na stack. Os valores
+saem de `https://api.github.com/repos/<dono>/<nome>` (campos `owner.id` e `id`).
+
 ## Segurança, em resumo
 
 | Ponto | Como ficou |
