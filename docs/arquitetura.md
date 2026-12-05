@@ -90,7 +90,7 @@ um fato do dado e deve aparecer na análise, não ser escondido: previsão nula,
 realizado sem execução e fonte atrasada.
 
 Quando um bloqueio falha, nada é publicado, o app continua com a versão anterior e o time de dados é avisado.
-Os avisos ficam em `quality.checagens`, com histórico por carga, e aparecem na tela "Qualidade dos dados".
+Os avisos ficam em `quality.checagens`, com histórico por carga, e estão disponíveis na API (`/api/qualidade`) e no relatório em `output/qualidade/`.
 
 ### Serving: API, interface e alerta
 

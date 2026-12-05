@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Roda NA EC2, como root, enviado pelo workflow de deploy via SSM (sem SSH).
-# O workflow põe antes deste arquivo: BUCKET, CODIGO, DOMINIO, APP_USUARIO e APP_SENHA_HASH.
+# O workflow põe antes deste arquivo: BUCKET, CODIGO, DOMINIO, APP_AUTH, APP_USUARIO e APP_SENHA_HASH.
 # Pode rodar quantas vezes for preciso: o banco e a senha do Postgres são mantidos.
 set -euo pipefail
 export PATH="$PATH:/snap/bin" HOME=/root
@@ -47,6 +47,7 @@ DADOS_DIR=./dados
 API_BIND=127.0.0.1
 API_PORTA=8000
 DOMINIO=${DOMINIO}
+APP_AUTH=${APP_AUTH}
 APP_USUARIO=${APP_USUARIO}
 APP_SENHA_HASH='${APP_SENHA_HASH}'
 ENV

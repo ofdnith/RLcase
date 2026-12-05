@@ -53,7 +53,7 @@ pip install -r requirements-api.txt
 uvicorn api.main:app
 ```
 
-- **App:** http://localhost:8000 (Monitor de Produtividade: visão geral, terminais e qualidade dos dados)
+- **App:** http://localhost:8000 (Monitor de Produtividade: visão geral e terminais)
 - **API:** http://localhost:8000/docs (documentação interativa; todos os endpoints em `/api/...`, só leitura)
 
 O app é uma página própria (HTML, CSS e JavaScript com [ECharts](https://echarts.apache.org/), sem etapa de build) servida pela própria API, e só conversa com a API, nunca com o banco.

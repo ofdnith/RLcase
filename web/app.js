@@ -198,13 +198,15 @@ async function telaPainel() {
       ${kpi({ rotulo: "Viés", valor: sinal(g.vies_pct), rodape: `14 dias: <b>${sinal(recente.vies_pct_recente)}</b>`, ajuda: "Soma de (previsto − realizado) ÷ soma do realizado. Positivo: previsão acima do realizado." })}
       ${kpi({ rotulo: "RMSE", valor: num(g.rmse, 2), rodape: `${num(g.n)} previsões`, ajuda: "Raiz do erro quadrático médio: pesa mais os erros grandes." })}
     </div>
-    <div class="grade g2 secao entra">
-      <div class="card"><h3>WAPE por mês</h3><div class="grafico" id="g-mensal"></div></div>
-      <div class="card"><h3>WAPE por horizonte</h3><div class="grafico" id="g-horizonte"></div></div>
-    </div>
-    <div class="card secao entra">
-      <div class="card-topo"><h3>Erro por terminal</h3><button class="botao sec" id="bt-poucos"></button></div>
-      <div class="tabela-wrap"><table id="tab-vg"><thead></thead><tbody></tbody></table></div>
+    <div class="painel-layout entra">
+      <div class="painel-graficos">
+        <div class="card"><h3>WAPE por mês</h3><div class="grafico" id="g-mensal"></div></div>
+        <div class="card"><h3>WAPE por horizonte</h3><div class="grafico" id="g-horizonte"></div></div>
+      </div>
+      <div class="card painel-tabela">
+        <div class="card-topo"><h3>Erro por terminal</h3><button class="botao sec" id="bt-poucos"></button></div>
+        <div class="tabela-wrap"><table id="tab-vg" class="compacta"><thead></thead><tbody></tbody></table></div>
+      </div>
     </div>`;
 
   function desenhar() {
@@ -334,7 +336,7 @@ async function telaTerminal(terminal) {
         <div class="card-topo"><div><h3>Previsão × realizado</h3><p class="ajuda">O que foi previsto para cada dia e o que aconteceu. Arraste a barra para mudar o período.</p></div>
           <div class="segmentado" id="seg-h" title="Antecedência da previsão">${[0, 1, 2, 3, 4, 5, 6, 7].map((h) => `<button data-h="${h}" class="${h === 1 ? "ativo" : ""}">${h === 0 ? "No dia" : h === 1 ? "1 dia antes" : h + "d"}</button>`).join("")}</div></div>
         <div class="legenda" style="margin-top:10px"><span><i style="background:${COR.serie}"></i>Previsto</span><span><i style="background:${COR.realizado}"></i>Realizado</span><span><i class="caixa" style="background:rgba(244,114,48,.18)"></i>Período em alerta</span></div>
-        <div class="grafico alto" id="g-pr"></div>
+        <div class="grafico alto ajusta" id="g-pr"></div>
       </div>
       <div class="card"><h3>Histórico de alertas</h3>
         ${det.episodios.length ? `<ul class="linha-tempo">${det.episodios.slice(0, 8).map((e) => `<li class="${e.fim === DADOS_ATE ? "atual" : ""}">
@@ -430,7 +432,7 @@ async function telaComparar() {
     <div class="secao-titulo entra" style="margin-top:0"><h2 style="font-size:26px">Ranking dos terminais</h2><span>do menor para o maior acerto recente · clique para ver o terminal</span></div>
     <div class="card entra">
       <div class="card-topo"><div><h3>Todos os terminais</h3><p class="ajuda">Acerto = 100% menos o erro percentual. Terminais com poucas previsões avaliadas ficam no fim, em cinza.</p></div></div>
-      <div class="tabela-wrap"><table id="tab-comparar"><thead></thead><tbody></tbody></table></div>
+      <div class="tabela-wrap"><table id="tab-comparar" class="compacta"><thead></thead><tbody></tbody></table></div>
     </div>
     <details class="tecnico secao entra">
       <summary>Detalhe técnico <span>erro (WAPE) por terminal e horizonte</span></summary>
@@ -506,127 +508,9 @@ const nomeFaixa = (f) => DIAS[f] || String(f ?? "sem dado").replace(/\./g, ",");
 let filtrosBase = { versao: "consolidada", terminal: "", horizonte: "", data_inicio: "", data_fim: "", offset: 0 };
 const LIMITE_BASE = 50;
 
-async function telaDados() {
-  const [qualidade, analise, terminais] = await Promise.all([api("/qualidade"), api("/analise/fatores"), api("/terminais")]);
-  const chec = qualidade.checagens;
-  const bloq = chec.filter((c) => c.nivel === "bloqueia");
-  const falhas = bloq.filter((c) => c.violacoes > 0);
-  const avisos = chec.filter((c) => c.nivel === "avisa" && c.violacoes > 0);
-  const fatores = analise.amplitude.filter((a) => a.amplitude != null);
-
-  conteudo.innerHTML = `
-    <div class="secao-titulo entra" style="margin-top:0"><h2 style="font-size:26px">Dados e qualidade</h2><span>dados até ${data(DADOS_ATE)}</span></div>
-    <div class="grade g3 entra">
-      <div class="card">
-        <div class="status-grande"><div class="status-icone ${falhas.length ? "falha" : "ok"}">${falhas.length ? "!" : "✓"}</div>
-          <div><h2>${falhas.length ? `${falhas.length} checagens bloquearam a carga` : "Última carga aprovada"}</h2>
-          <p>${bloq.length - falhas.length} de ${bloq.length} checagens bloqueantes ok · ${avisos.length} ${avisos.length === 1 ? "aviso" : "avisos"}</p></div></div>
-        <ul class="lista">${[...falhas, ...avisos].map((c) => `<li><span>${esc(c.nome)}<small>${c.nivel === "bloqueia" ? "bloqueia a carga" : "aviso, não bloqueia"}</small></span><span class="n">${num(c.violacoes)}</span></li>`).join("")}
-          <li><span>Demais checagens<small>chaves únicas, conflitos, horizontes, fuso, partições</small></span><span class="selo ok">ok</span></li></ul>
-      </div>
-      <div class="card" style="grid-column: span 2">
-        <h3>Consistência entre fontes</h3>
-        <ul class="lista">${qualidade.consistencia.map((c) => `<li><span>${esc(c.item)}<small>${esc(c.leitura)}</small></span><span class="n">${num(c.valor)}</span></li>`).join("")}</ul>
-      </div>
-    </div>
-
-    <div class="grade g2-1 secao entra">
-      <div class="card">
-        <h3>O que mais muda o erro ${info("Diferença de erro entre a melhor e a pior faixa de cada fator. Fatores conhecidos antes da previsão podem entrar no modelo; os conhecidos só depois ajudam a explicar o erro.")}</h3>
-        <div class="legenda" style="margin-top:10px"><span><i class="caixa" style="background:${COR.serie}"></i>Conhecido antes da previsão</span><span><i class="caixa" style="background:${COR.aqua}"></i>Só depois do dia</span></div>
-        <div class="grafico" id="g-fatores" style="height:${fatores.length * 30 + 40}px"></div>
-      </div>
-      <div class="card">
-        <div class="card-topo"><h3>Faixas do fator</h3></div>
-        <label class="busca" style="display:block;margin-top:12px"><select id="sel-fator" style="width:100%">${fatores.map((f) => `<option value="${f.fator}">${NOMES_FATOR[f.fator] || f.fator}</option>`).join("")}</select></label>
-        <div class="tabela-wrap" style="margin-top:14px"><table><thead><tr><th>Faixa</th><th class="num">Erro</th><th class="num">Tendência</th><th class="num">Previsões</th></tr></thead><tbody id="tab-faixas"></tbody></table></div>
-      </div>
-    </div>
-
-    <div class="card secao entra">
-      <div class="card-topo"><div><h3>Explorar a base</h3><p class="ajuda">Consolidada: só a versão vigente de cada previsão. Todas as versões: inclui as reprocessadas.</p></div>
-        <button class="botao sec" id="baixar">Baixar página (CSV)</button></div>
-      <div class="barra-ctrl" style="margin:16px 0 0">
-        <div class="segmentado" id="seg-versao"><button data-v="consolidada">Consolidada</button><button data-v="reconstruida">Todas as versões</button></div>
-        <label class="busca"><select id="f-terminal" aria-label="Terminal"><option value="">Todos os terminais</option>${terminais.map((t) => `<option>${t.terminal}</option>`).join("")}</select></label>
-        <label class="busca"><select id="f-horizonte" aria-label="Horizonte"><option value="">Todos os horizontes</option>${[0, 1, 2, 3, 4, 5, 6, 7].map((h) => `<option value="${h}">D${h}</option>`).join("")}</select></label>
-        <input class="campo" type="date" id="f-ini" aria-label="De"><input class="campo" type="date" id="f-fim" aria-label="Até">
-      </div>
-      <div class="tabela-wrap" style="max-height:520px;margin-top:16px"><table class="base-tabela" id="tab-base"></table></div>
-      <div class="barra-ctrl" style="margin:16px 0 0;justify-content:space-between"><span class="ajuda" id="base-info"></span>
-        <span><button class="botao sec" id="pg-ant">← Anterior</button> <button class="botao sec" id="pg-prox">Próxima →</button></span></div>
-    </div>`;
-
-  const cores = fatores.map((f) => (f.conhecido === "antes" ? COR.serie : COR.aqua));
-  const gF = grafico($("#g-fatores"), {
-    tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, formatter: (ps) => { const f = fatores[ps[0].dataIndex];
-      return `<b>${NOMES_FATOR[f.fator] || f.fator}</b><br>Melhor faixa: ${esc(nomeFaixa(f.faixa_melhor))} (${pct(f.menor_wape, 0)})<br>Pior faixa: ${esc(nomeFaixa(f.faixa_pior))} (${pct(f.maior_wape, 0)})`; } },
-    grid: { left: 8, right: 48, top: 4, bottom: 4, containLabel: true },
-    xAxis: { type: "value", show: false },
-    yAxis: eixoCat(fatores.map((f) => NOMES_FATOR[f.fator] || f.fator), { inverse: true, axisLine: { show: false }, axisLabel: { color: COR.marinho, fontSize: 12 } }),
-    series: [{ type: "bar", barWidth: 14, data: fatores.map((f, i) => ({ value: f.amplitude, itemStyle: { color: cores[i], borderRadius: [0, 4, 4, 0] } })),
-      label: { show: true, position: "right", color: COR.marinho, fontSize: 11.5, fontWeight: 700, formatter: (p) => num(p.value * 100) + " p.p." } }],
-  });
-  function desenharFaixas(fator) {
-    const fx = analise.faixas.filter((f) => f.fator === fator);
-    $("#tab-faixas").innerHTML = fx.map((f) => `<tr><td>${esc(nomeFaixa(f.faixa))}</td><td class="num forte">${pct(f.wape)}</td><td class="num">${sinal(f.vies_pct, 0)}</td><td class="num">${num(f.n)}</td></tr>`).join("");
-  }
-  desenharFaixas(fatores[0]?.fator);
-  $("#sel-fator").addEventListener("change", (e) => desenharFaixas(e.target.value));
-  gF.on("click", (p) => { const f = fatores[p.dataIndex]; $("#sel-fator").value = f.fator; desenharFaixas(f.fator); });
-
-  // explorador da base
-  const f = filtrosBase;
-  $("#f-terminal").value = f.terminal; $("#f-horizonte").value = f.horizonte; $("#f-ini").value = f.data_inicio; $("#f-fim").value = f.data_fim;
-  let paginaAtual = null;
-  async function carregarBase() {
-    $("#seg-versao").querySelectorAll("button").forEach((b) => b.classList.toggle("ativo", b.dataset.v === f.versao));
-    const q = new URLSearchParams({ versao: f.versao, limite: LIMITE_BASE, offset: f.offset });
-    ["terminal", "horizonte", "data_inicio", "data_fim"].forEach((k) => { if (f[k] !== "") q.set(k, f[k]); });
-    $("#tab-base").style.opacity = .5;
-    try {
-      paginaAtual = await api("/base?" + q.toString());
-    } catch (e) {
-      $("#base-info").textContent = e.message; $("#tab-base").style.opacity = 1; return;
-    }
-    const linhas = paginaAtual.linhas;
-    const cols = linhas.length ? Object.keys(linhas[0]) : [];
-    $("#tab-base").innerHTML = linhas.length
-      ? `<thead><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>${linhas.map((l) => `<tr>${cols.map((c) => {
-          const v = l[c];
-          if (typeof v === "number") return `<td class="num">${Number.isInteger(v) ? num(v) : num(v, 2)}</td>`;
-          if (c === "date" || c === "data_previsao") return `<td>${data(v)}</td>`;
-          return `<td>${esc(v ?? "—")}</td>`;
-        }).join("")}</tr>`).join("")}</tbody>`
-      : '<tbody><tr><td class="vazio">Nenhuma linha com esses filtros.</td></tr></tbody>';
-    $("#tab-base").style.opacity = 1;
-    const ate = Math.min(paginaAtual.offset + LIMITE_BASE, paginaAtual.total);
-    $("#base-info").textContent = paginaAtual.total ? `${num(paginaAtual.offset + 1)}–${num(ate)} de ${num(paginaAtual.total)} linhas` : "";
-    $("#pg-ant").disabled = paginaAtual.offset === 0;
-    $("#pg-prox").disabled = ate >= paginaAtual.total;
-  }
-  const mudar = (k, v) => { f[k] = v; f.offset = 0; carregarBase(); };
-  $("#seg-versao").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) mudar("versao", b.dataset.v); });
-  $("#f-terminal").addEventListener("change", (e) => mudar("terminal", e.target.value));
-  $("#f-horizonte").addEventListener("change", (e) => mudar("horizonte", e.target.value));
-  $("#f-ini").addEventListener("change", (e) => mudar("data_inicio", e.target.value));
-  $("#f-fim").addEventListener("change", (e) => mudar("data_fim", e.target.value));
-  $("#pg-ant").addEventListener("click", () => { f.offset = Math.max(0, f.offset - LIMITE_BASE); carregarBase(); });
-  $("#pg-prox").addEventListener("click", () => { f.offset += LIMITE_BASE; carregarBase(); });
-  $("#baixar").addEventListener("click", () => {
-    if (!paginaAtual || !paginaAtual.linhas.length) return;
-    const cols = Object.keys(paginaAtual.linhas[0]);
-    const csv = [cols.join(","), ...paginaAtual.linhas.map((l) => cols.map((c) => { const v = l[c] ?? ""; return /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : v; }).join(","))].join("\n");
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-    a.download = `base_${f.versao}_${f.offset / LIMITE_BASE + 1}.csv`; a.click(); URL.revokeObjectURL(a.href);
-  });
-  carregarBase();
-}
-
 /* ---------------- roteamento ---------------- */
-const TELAS = { painel: telaPainel, terminal: telaTerminal, comparar: telaComparar, dados: telaDados };
-const TITULOS = { painel: "Visão geral", terminal: "Terminais", comparar: "Ranking", dados: "Qualidade dos dados" };
+const TELAS = { painel: telaPainel, terminal: telaTerminal, comparar: telaComparar };
+const TITULOS = { painel: "Visão geral", terminal: "Terminais", comparar: "Ranking" };
 
 async function rotear() {
   const [, tela = "painel", arg] = (location.hash || "#/painel").split("/");

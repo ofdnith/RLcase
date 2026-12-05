@@ -1,6 +1,6 @@
 # Complemento do docker-compose.yml para a EC2 (deploy/aws/remoto.sh usa os dois juntos):
 #   docker compose -f docker-compose.yml -f deploy/aws/docker-compose.aws.yml up -d --build
-# Acrescenta o Caddy na frente da API: HTTPS automático (Let's Encrypt) e senha de acesso.
+# Acrescenta o Caddy na frente da API: HTTPS automático (Let's Encrypt) e, se configurada, senha de acesso.
 # A API fica presa em 127.0.0.1 (API_BIND no .env), então de fora só se entra pelo Caddy.
 
 services:
@@ -8,8 +8,9 @@ services:
     image: public.ecr.aws/docker/library/caddy:2-alpine
     environment:
       DOMINIO: ${DOMINIO:?defina DOMINIO no .env}
-      APP_USUARIO: ${APP_USUARIO:?defina APP_USUARIO no .env}
-      APP_SENHA_HASH: ${APP_SENHA_HASH:?defina APP_SENHA_HASH no .env}
+      APP_AUTH: ${APP_AUTH:-sim}          # "nao" deixa o app sem senha
+      APP_USUARIO: ${APP_USUARIO:-avaliador}
+      APP_SENHA_HASH: ${APP_SENHA_HASH:-}
     ports:
       - "80:80"
       - "443:443"

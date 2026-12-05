@@ -72,6 +72,16 @@ jobs:
           test "$(curl --silent --insecure -o /dev/null -w '%{http_code}' https://localhost/)" = 401
           curl --fail --silent --insecure -u avaliador:teste https://localhost/ | grep -qi '<html'
           test "$(curl --silent -o /dev/null -w '%{http_code}' http://localhost/)" = 308
+      - name: Conferir deploy AWS sem senha (APP_AUTH=nao)
+        env:
+          DADOS_DIR: ./ci-dados
+          DOMINIO: localhost
+          API_BIND: 127.0.0.1
+          APP_AUTH: nao
+        run: |
+          docker compose -f docker-compose.yml -f deploy/aws/docker-compose.aws.yml up --detach --no-deps --force-recreate caddy
+          for i in $(seq 1 20); do curl --silent --insecure -o /dev/null https://localhost/ && break; sleep 3; done
+          curl --fail --silent --insecure https://localhost/ | grep -qi '<html'
       - name: Logs em caso de falha
         if: failure()
         env:

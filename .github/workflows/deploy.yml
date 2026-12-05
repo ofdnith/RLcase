@@ -65,18 +65,20 @@ jobs:
           echo "$N arquivos de dados no bucket. Exemplos:"
           aws s3 ls "s3://$BUCKET_DEPLOY/dados/" --recursive | awk '{print $4}' | head -5
 
-      - name: Conferir a senha do app
+      - name: Senha do app (opcional)
         env:
           APP_SENHA: ${{ secrets.APP_SENHA }}
         run: |
           if [ -z "$APP_SENHA" ]; then
-            echo "::error::Crie o secret APP_SENHA (Settings > Secrets and variables > Actions)"
-            exit 1
+            echo "Sem o secret APP_SENHA: o app fica aberto, sem senha."
+            echo "APP_AUTH=nao" >> "$GITHUB_ENV"
+            exit 0
           fi
           # Só o hash bcrypt vai para a máquina; a senha em texto fica no GitHub.
           HASH=$(docker run --rm public.ecr.aws/docker/library/caddy:2-alpine caddy hash-password --plaintext "$APP_SENHA")
           echo "::add-mask::$HASH"
           echo "APP_SENHA_HASH=$HASH" >> "$GITHUB_ENV"
+          echo "APP_AUTH=sim" >> "$GITHUB_ENV"
 
       - name: Terraform (EC2, security group, IP fixo, papel da máquina)
         working-directory: deploy/aws/terraform
@@ -125,8 +127,8 @@ jobs:
           APP_USUARIO: ${{ vars.APP_USUARIO || 'avaliador' }}
         run: |
           {
-            printf 'BUCKET=%q\nCODIGO=%q\nDOMINIO=%q\nAPP_USUARIO=%q\nAPP_SENHA_HASH=%q\n' \
-              "$BUCKET_DEPLOY" "codigo/$GITHUB_SHA.tar.gz" "$DOMINIO" "$APP_USUARIO" "$APP_SENHA_HASH"
+            printf 'BUCKET=%q\nCODIGO=%q\nDOMINIO=%q\nAPP_AUTH=%q\nAPP_USUARIO=%q\nAPP_SENHA_HASH=%q\n' \
+              "$BUCKET_DEPLOY" "codigo/$GITHUB_SHA.tar.gz" "$DOMINIO" "$APP_AUTH" "$APP_USUARIO" "${APP_SENHA_HASH:-}"
             cat deploy/aws/remoto.sh
           } | base64 -w0 > /tmp/script.b64
           jq -n --rawfile s /tmp/script.b64 \
@@ -158,4 +160,8 @@ jobs:
           done
           curl -fsS "https://$DOMINIO/api/saude" | grep -q '"backend":"postgres"'
           echo "### App no ar: https://$DOMINIO" >> "$GITHUB_STEP_SUMMARY"
-          echo "Usuário: \`${{ vars.APP_USUARIO || 'avaliador' }}\` (senha no secret APP_SENHA)" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$APP_AUTH" = "sim" ]; then
+            echo "Usuário: \`${{ vars.APP_USUARIO || 'avaliador' }}\` (senha no secret APP_SENHA)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Acesso aberto, sem senha" >> "$GITHUB_STEP_SUMMARY"
+          fi
