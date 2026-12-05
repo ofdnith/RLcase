@@ -10,7 +10,7 @@ uma API e um app web de acompanhamento.
 |---|---|---|
 | 1 | Reconstruir a base (15.647 × 23), consolidar a versão vigente, medir a acurácia e propor a regra de alerta | este README (como rodar), [docs/premissas.md](docs/premissas.md), [docs/acuracia_e_alerta.md](docs/acuracia_e_alerta.md) |
 | 1 (opcional) | Análise do que explica o erro | [docs/analise_erro.md](docs/analise_erro.md), `notebooks/analise_erro.ipynb` |
-| 2 | Arquitetura de produção (AWS), em HLD e LLD | [docs/arquitetura.md](docs/arquitetura.md), `docs/img/arquitetura_hld.png`, `docs/img/arquitetura_lld.png` |
+| 2 | Arquitetura de produção (AWS), em HLD e LLD | [docs/arquitetura.md](docs/arquitetura.md), diagramas em draw.io: [docs/arquitetura.drawio](docs/arquitetura.drawio) (PNGs em `docs/img/`) |
 | 3 | Riscos da previsão atual e evoluções | [docs/riscos_e_evolucoes.md](docs/riscos_e_evolucoes.md) |
 | extra | API, app web de acompanhamento, Docker Compose e CI | seções abaixo |
 

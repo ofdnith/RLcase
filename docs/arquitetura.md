@@ -4,6 +4,8 @@
 > em DuckDB local (Opção A) e o serving sobe com Docker Compose (Opção B). A tabela
 > [Do case à produção](#do-case-à-produção) mostra o que muda de uma para a outra.
 
+Os diagramas foram feitos no draw.io: o arquivo editável é [arquitetura.drawio](arquitetura.drawio) (página HLD e página LLD), e os PNGs abaixo são exportados dele.
+
 Premissas do enunciado: as seis fontes chegam todo dia, em horários diferentes, e o pipeline de origem pode
 reprocessar dias passados a qualquer momento. A preferência é por AWS.
 
