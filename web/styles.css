@@ -61,6 +61,7 @@ button, input, select { font: inherit; color: inherit; }
 .g4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .g2-1 { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+.g2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .secao { margin-top: 36px; }
 .secao-titulo { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin: 0 0 14px; }
 .secao-titulo h2 { font-size: 18px; font-weight: 800; margin: 0; }
@@ -215,7 +216,7 @@ tr.fraco td { color: var(--texto-3); }
 
 @media (max-width: 1080px) {
   .g4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .g2-1, .g3 { grid-template-columns: 1fr; }
+  .g2-1, .g2, .g3 { grid-template-columns: 1fr; }
   .menu a { padding: 0 8px; font-size: 11.5px; }
   .topo-dir { display: none; }
 }
