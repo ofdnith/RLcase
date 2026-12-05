@@ -200,7 +200,7 @@ async function telaPainel() {
     return "ok";
   };
   const ordemSit = { atencao: 0, observar: 1, ok: 2, semleitura: 3 };
-  const ROT_SIT = { atencao: "atenção", observar: "observar", ok: "normal", semleitura: "sem leitura recente" };
+  const ROT_SIT = { atencao: "atenção", observar: "observar", ok: "normal", semleitura: "sem avaliação recente" };
   const tiles = monitorados.map((t) => ({ ...t, sit: situacao(t) }))
     .sort((a, b) => ordemSit[a.sit] - ordemSit[b.sit] || (a.wape ?? 0) - (b.wape ?? 0));
   const contagem = Object.fromEntries(Object.keys(ordemSit).map((k) => [k, tiles.filter((t) => t.sit === k).length]));
@@ -251,7 +251,7 @@ async function telaPainel() {
 
     <section class="card secao entra">
       <div class="card-topo"><div><h3>Situação dos terminais</h3><p class="ajuda">Cor: situação atual. Número: acerto histórico da previsão. Clique para ver o terminal.</p></div>
-        <div class="legenda"><span><i class="caixa" style="background:var(--alerta)"></i>Atenção (${contagem.atencao})</span><span><i class="caixa" style="background:#f2a600"></i>Observar (${contagem.observar})</span><span><i class="caixa" style="background:var(--ok)"></i>Normal (${contagem.ok})</span><span data-dica="Menos de ${par.min_pares_recente} previsões comparadas com o realizado nas últimas duas semanas: não dá para dizer se piorou."><i class="caixa" style="background:var(--painel)"></i>Sem leitura recente (${contagem.semleitura})</span></div></div>
+        <div class="legenda"><span><i class="caixa" style="background:var(--alerta)"></i>Atenção (${contagem.atencao})</span><span><i class="caixa" style="background:#f2a600"></i>Observar (${contagem.observar})</span><span><i class="caixa" style="background:var(--ok)"></i>Normal (${contagem.ok})</span><span data-dica="Menos de ${par.min_pares_recente} previsões puderam ser comparadas com o realizado nas últimas duas semanas, em geral porque o terminal teve poucos dias previstos no período. Com tão pouco, não dá para dizer se a previsão piorou."><i class="caixa" style="background:var(--painel)"></i>Sem avaliação recente (${contagem.semleitura})</span></div></div>
       <div class="ladrilhos">${tiles.map((t) => `<a class="ladrilho ${t.sit}" href="#/terminal/${t.terminal}">
           <span class="lad-nome">${t.terminal}</span>
           <span class="lad-valor">${pctAcerto(t.wape)}</span>
@@ -473,7 +473,7 @@ async function telaComparar() {
     $("#tab-comparar tbody").innerHTML = ordenadas.map((t) => `
       <tr class="link ${t.amostra_suficiente ? "" : "fraco"}" data-terminal="${t.terminal}">
         <td class="forte">${t.terminal}</td><td>${seloTerminal(t)}</td>
-        <td class="num">${t.recente_ok ? `<div class="barrinha ${t.em_alerta ? "alerta" : ""}"><span class="forte">${pct(t.acerto_recente, 0)}</span><i style="width:${Math.round(t.acerto_recente * 90)}px"></i></div>` : `<span style="color:var(--texto-3)" data-dica="Menos de 30 previsões avaliadas nos últimos 14 dias">sem dados recentes</span>`}</td>
+        <td class="num">${t.recente_ok ? `<div class="barrinha ${t.em_alerta ? "alerta" : ""}"><span class="forte">${pct(t.acerto_recente, 0)}</span><i style="width:${Math.round(t.acerto_recente * 90)}px"></i></div>` : `<span style="color:var(--texto-3)" data-dica="Menos de 30 previsões comparadas com o realizado nos últimos 14 dias">sem avaliação recente</span>`}</td>
         <td class="num">${t.variacao == null ? "—" : `<span class="delta ${Math.abs(t.variacao) < 0.02 ? "neutro" : t.variacao < 0 ? "pior" : "melhor"}">${t.variacao < 0 ? "▼" : t.variacao > 0 ? "▲" : ""} ${num(Math.abs(t.variacao) * 100)} pts</span>`}</td>
         <td class="num">${pct(t.acerto, 0)}</td>
         <td class="num">${t.vies_pct == null ? "—" : Math.abs(t.vies_pct) <= 0.05 ? '<span style="color:var(--texto-3)">equilibrada</span>' : `${t.vies_pct > 0 ? "acima" : "abaixo"} <span style="color:var(--texto-3)">${pct(Math.abs(t.vies_pct), 0)}</span>`}</td>
